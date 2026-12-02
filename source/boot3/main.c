@@ -277,6 +277,7 @@ static void apply_fix_group(pid_t pid, const struct fix_site *s, int n, const ch
   }
   fprintf(g_log, "%s: aplicada rc=%d\n", name, rc);
 }
+#include "../shared/payload_off.h"
 int main(void) {
   mkdir("/data/lpz", 0777);
   g_log = fopen("/data/lpz/boot3.txt", "w"); if (!g_log) return 1;
@@ -296,6 +297,7 @@ int main(void) {
 #endif
   if (pid <= 0) { fprintf(g_log, "o jogo nao abriu em 10 min (o launcher dispara de novo)\n"); fclose(g_log); return 1; }   /* (0003) sem aviso: nao e erro */
   fprintf(g_log, "pid=%d achado em %ld ms\n", pid, ms_now() - start);
+  if (cfg_payload_off()) { fprintf(g_log, "interruptor general APAGADO (payload_off=1): no se toca el juego\n"); fclose(g_log); return 0; }   /* [unified] */
   int r = 0, tries = 0;
   for (; tries < 5000; tries++) {                       /* ate ~5 s de tentativas */
     if (game_leaving(pid)) { r = 0; break; }          /* (0008) o jogo fechou no meio */

@@ -91,6 +91,8 @@ static int g_ib = 0;  /* desligado: no PS5 o INDIRECT_BUFFER vindo da lista do j
 static int g_hdr_opt = 1, g_hdr_boot = 1;   /* "hdr=1": frame gen tambem com o jogo em HDR (experimental; o boot3 le ao abrir o jogo) */
 static int g_vig_boot = 1;   /* o que valia quando o jogo abriu (o boot3 aplica na abertura) */
 static int g_weather_raw = 2;   /* [unified] weather_fix: 0 off, 1 siempre, 2 auto (cede si VI-Patch tiene el suyo); el menu no lo degrada a 1 al guardar */
+static int g_payload_off = 0;   /* [unified] interruptor general (solo en la pagina web): 1 = el payload no hace nada */
+static int g_web_view = 0;       /* 1 mientras la pagina web arma sus filas (hay filas que el panel del juego no muestra) */
 static int g_sharpr = 0;   /* [unified] nitidez del cuadro REAL (RCAS sobre cada cuadro del juego): pipe 10 (MihawkGen + Guard + 2 pasos). Experimental: apagada por defecto */
 static int g_unlock = 1, g_unlock_boot = 1;   /* [unified] unlock=1: 60 FPS reales + framegen a 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
 static int g_hdr_guard = 1, g_no_vig = 1, g_weather = 1, g_weather_boot = 1, g_network = 1;   /* (0012) g_network: 0 = sem pagina e sem report */   /* (0004) g_weather: correcao de clima embutida */
@@ -120,6 +122,7 @@ static void settings_load(void) {
       if (cfg_int(l, "no_vignette", &v)) g_no_vig = v != 0;
       if (cfg_int(l, "network", &v)) g_network = v != 0;   /* (0012, ideia da danidomi) */
       if (cfg_int(l, "weather_fix", &v)) { g_weather = v != 0; g_weather_raw = v < 0 || v > 2 ? 2 : v; }
+      if (cfg_int(l, "payload_off", &v)) g_payload_off = v != 0;   /* [unified] */
       if (cfg_int(l, "nitidez_real", &v)) g_sharpr = v != 0;   /* [unified] */
       if (cfg_int(l, "unlock", &v)) g_unlock = v != 0;   /* (0004, danidomi) 0 = correcao de clima embutida desligada */
       if (cfg_int(l, "gfx_leve", &v)) g_set.gfx = v == 0;   /* gfx: 1 = como o jogo vem (padrao), 0 = sombras/volumetricos leves */
@@ -148,8 +151,8 @@ static void settings_load(void) {
 static void settings_save(void) {
   FILE *c = fopen(CFG_PATH, "w");
   if (c) {
-    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\nunlock=%d\nnitidez_real=%d\n",
-            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather_raw, g_network, g_unlock, g_sharpr);
+    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\nunlock=%d\nnitidez_real=%d\npayload_off=%d\n",
+            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather_raw, g_network, g_unlock, g_sharpr, g_payload_off);
     fclose(c);
   }
 }
@@ -184,7 +187,7 @@ static void ui_action(int row, int sel, const char *label) {
 /* duas paginas: 0 = principal, 1 = mais ajustes. Cada item tem 2 linhas de explicacao no rodape (linhas 12 e 13). */
 enum { IT_FG, IT_GEN, IT_PRESET, IT_ADV, IT_CLOSE, NMAIN };   /* (0025) Report e (0026) Motion blur foram para More settings */
 /* (0026) More settings: primeiro o que o Custom usa, depois o resto */
-enum { AV_FIX, AV_BLUR, AV_SHARP, AV_SHARPR, AV_RES, AV_FILA, AV_FPS, AV_GFX, AV_VIG, AV_WEATHER, AV_UNLOCK, AV_HDR, AV_CMENU, AV_REPORT, AV_BACK, NADV };
+enum { AV_FIX, AV_BLUR, AV_SHARP, AV_SHARPR, AV_RES, AV_FILA, AV_FPS, AV_GFX, AV_VIG, AV_WEATHER, AV_UNLOCK, AV_HDR, AV_CMENU, AV_REPORT, AV_POWER, AV_BACK, NADV };
 static const char *gen_name(void) { return g_set.modo == 7 ? "MihawkGen" : g_set.modo == 6 ? "Lossless" : MODO_NAME[g_set.modo]; }
 /* no menu: so 50% (com aviso de glitches) e 60% */
 static const char *BLUR_NAME[] = {"Off", "Low", "Medium", "High"};
@@ -196,7 +199,7 @@ static char g_player_id[12] = "------";   /* ID fixo deste console (aparece no m
 static int g_report_req;   /* "Report a problem" pedido no menu (o laco principal envia) */
 static int g_ovmenu, g_ov_ready, g_ov_dirty;   /* menu bonito (modos com Guard): ativo / imagem enviada / redesenhar */
 static char g_h1[64], g_h2[64]; static int g_hwarn;   /* explicacao do item selecionado (2 linhas) */
-static int item_hidden(int page, int i) { return (g_ovmenu && (page ? i == AV_BACK : i == IT_CLOSE)) || (page && (i == AV_BLUR || i == AV_FIX) && g_hdr_now) || (page && i == AV_HDR); }   /* HDR: funciona sozinho (so avisa); sem opcao no menu */   /* no painel, o rodape ja diz Close/Back */
+static int item_hidden(int page, int i) { return (g_ovmenu && (page ? i == AV_BACK : i == IT_CLOSE)) || (page && (i == AV_BLUR || i == AV_FIX) && g_hdr_now) || (page && i == AV_HDR) || (page && i == AV_POWER); }   /* AV_POWER: solo desde la pagina web (con el mando seria facil apagarlo sin querer) */   /* HDR: funciona sozinho (so avisa); sem opcao no menu */   /* no painel, o rodape ja diz Close/Back */
 static char g_msg[64];
 
 static void ui_build(void) {
@@ -258,6 +261,7 @@ static void ui_build(void) {
     case AV_HDR: h1 = "With PS5 HDR on: 60 FPS, fewer fixes."; h2 = "Turn PS5 HDR off for the best image."; break;
     case AV_CMENU: h1 = "Hold these buttons to open this menu."; h2 = "L3+R3 options avoid L1+R1 (cheat codes)."; break;
     case AV_GFX: h1 = "Lighter shadows and fog: smoother 60 FPS."; h2 = "Turn off if another patch sets graphics."; break;
+    case AV_POWER: h1 = "Master switch."; h2 = "Off: LPZ does nothing."; break;
     case AV_REPORT: h1 = "Only if something went wrong: sends the LPZ log."; { static char idl[48]; snprintf(idl, sizeof idl, "Your ID: %s  (tell it to the dev)", g_player_id); h2 = idl; } break;
     case AV_BACK: h1 = "Back to the main page."; break;
     }
@@ -324,7 +328,8 @@ static void menu_view(struct md_view *v) {
     ROW(MD_TOGGLE, g_sel == AV_WEATHER, (uint8_t)g_weather, 0, 0, 0, 0, "Built-in weather fix", 0);
     ROW(MD_TOGGLE, g_sel == AV_UNLOCK, (uint8_t)g_unlock, 0, 0, 0, 0, "FPS unlock (60 + 120 Hz)", 0);
     ROW(MD_VALUE, g_sel == AV_CMENU, 0, 0, 0, 1, 0, "Menu shortcut", combo_pretty(g_set.c_menu));
-    ROW(MD_ACTION, g_sel == AV_REPORT, 0, 0, 0, 0, 0, "Report a problem", 0);   /* (0025) */
+    ROW(MD_ACTION, g_sel == AV_REPORT, 0, 0, 0, 0, 0, "Report a problem", 0);
+    if (g_web_view) ROW(MD_TOGGLE, g_sel == AV_POWER, (uint8_t)!g_payload_off, 0, 0, 0, 0, "Payload enabled (master switch)", 0);   /* [unified] solo en la web */   /* (0025) */
     if (*msg) { ROW(MD_HELP, 0, 0, 0, 0, 0, 1, msg, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, "", 0); }
     else { ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h1, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, (uint8_t)g_hwarn, g_h2, 0); }
     ROW(MD_FOOTER, 0, 0, 0, 0, 0, 0, "Back", 0);
@@ -392,6 +397,10 @@ static void menu_change(int page, int sel, uint32_t pressed) {
     else if (COMBOS[g_set.c_fg].mask & BT_L3 || g_set.c_fg == g_set.c_menu) g_set.c_fg = g_set.c_menu == 1 ? 0 : 1;
     break;
   case AV_GFX: g_set.gfx = !g_set.gfx; if (g_set.gfx != g_gfx_boot) snprintf(g_msg, sizeof g_msg, "  Graphics apply after game restart"); break;
+  case AV_POWER:   /* [unified] interruptor general (web): se guarda ya; el injector se retira solo, el launcher no vuelve a tocar el juego */
+    g_payload_off = !g_payload_off; settings_save();
+    snprintf(g_msg, sizeof g_msg, g_payload_off ? "  Payload OFF. Fixes already in the game stay until restart" : "  Payload ON: starts with the next game launch");
+    break;
   case AV_REPORT: if ((pressed & BT_CROSS) && !g_report_req) { g_report_req = 1; snprintf(g_msg, sizeof g_msg, "  Sending the log..."); } break;   /* (0025) */
   case AV_BACK: if (pressed & (BT_CROSS | BT_LEFT)) { g_page = 0; g_sel = IT_ADV; } break;
   }

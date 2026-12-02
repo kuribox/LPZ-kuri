@@ -93,6 +93,7 @@ static int unlocker_running(void) {
 #include "../mihawk/state.h"
 #include "../mihawk/menu_logic.h"   /* o mesmo menu do jogo, para a pagina */
 #define WEB_IN_GAME 0
+#include "../shared/payload_off.h"
 #include "../mihawk/web_menu.h"   /* (v1.2.1) http://<IP do PS5>:7979 com o jogo fechado: grava no config */
 /* (correcao 0001) a consulta de versao usa libSceHttp2/libSceSsl, e com elas o launcher nao iniciava no FW 11.60
  * (nem a 1a notificacao). Desligada por padrao: so entra compilando com -DLPZ_UPDATE_CHECK (e -lSceHttp2 -lSceSsl). */
@@ -185,6 +186,7 @@ int main(void) {
       for (int quiet = 0; quiet < 10; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }
       FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);
     }
+    if (cfg_payload_off()) { logf2("interruptor general APAGADO: el launcher espera y no toca nada"); while (cfg_payload_off()) idle(2); logf2("interruptor general ENCENDIDO"); while (find_game() > 0) idle(2); }   /* [unified] */
     int r = launch(elf_boot3, elf_boot3_end);
     snprintf(line, sizeof line, "ciclo %d: boot3 disparado rc=%d", ciclo, r); logf2(line);
     if (r) { idle(10); continue; }
@@ -197,11 +199,12 @@ int main(void) {
         if (time(NULL) - t0 >= 601) { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);   /* (0035) sem notificacao */
           r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
           snprintf(line, sizeof line, "ciclo %d: 10 min sem o jogo, boot3 disparado de novo rc=%d", ciclo, r); logf2(line); } } }
-    int ok = 0;
+    int ok = 0, hdr = 0;
+    int off = cfg_payload_off();   /* [unified] interruptor general: ni el 3er buffer ni el injector */
+    if (off) logf2("interruptor general APAGADO: no se toca el juego");
     /* rede de seguranca: o boot3 congela o jogo (SIGSTOP) para aplicar as correcoes; se ele cair no meio, o jogo
      * ficaria parado para sempre. Nos primeiros 30 s, manda SIGCONT a cada segundo (sem efeito se ja esta rodando). */
-    int hdr = 0;
-    for (int t = 0; t < 600 && find_game() == pid && !game_leaving(pid); t++) {   /* (0008) */
+    for (int t = 0; !off && t < 600 && find_game() == pid && !game_leaving(pid); t++) {   /* (0008) */
       if (t >= 3 && t < 30) kill(pid, SIGCONT);
       uint32_t st = third_buffer_state(pid);
       if (st == 2) { ok = 1; break; }
@@ -209,11 +212,12 @@ int main(void) {
       idle(1);
     }
     snprintf(line, sizeof line, "ciclo %d: jogo pid=%d 3o buffer=%d hdr=%d", ciclo, pid, ok, hdr); logf2(line);
-    if (hdr) {
+    if (off) {
+    } else if (hdr) {
       notify("Kuri - LPZ: off because HDR is on and HDR mode is Off. Turn HDR off in the PS5 settings, or set hdr_mode=1 in /data/lpz/config.txt");
     } else if (ok) {
       idle(8);                                     /* deixa a abertura assentar */
-      if (find_game() == pid) {
+      if (find_game() == pid && !cfg_payload_off()) {
         g_web_want = 0; web_close();               /* a pagina passa para o injetor (muda na hora) */
         r = launch(elf_mihawk, elf_mihawk_end);
         snprintf(line, sizeof line, "ciclo %d: frame gen disparada rc=%d", ciclo, r); logf2(line);
@@ -222,7 +226,7 @@ int main(void) {
       notify("Kuri - LPZ: third buffer missing, frame generation not started");
     }
     /* 3. espera o jogo fechar */
-    while (find_game() == pid) idle(2);
+    while (find_game() == pid) { idle(2); if (!g_web_want && cfg_payload_off()) g_web_want = 1; }   /* [unified] apagado desde la web con el juego abierto: el injector se retira y la pagina vuelve al launcher */
     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
     g_web_want = 1;
     idle(2);

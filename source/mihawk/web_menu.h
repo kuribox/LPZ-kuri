@@ -53,9 +53,9 @@ static size_t web_state(char *o, size_t n, int page, int sel) {
   static uint8_t ui_keep[MH_UI_BYTES]; memcpy(ui_keep, g_ui, sizeof g_ui);
   int nit = page ? NADV : NMAIN; static int map[24]; for (int i = 0; i < 24; i++) map[i] = -1;
   static struct md_view v;
-  g_page = page;
+  g_page = page; g_web_view = 1;
   for (int i = 0; i < nit; i++) { g_sel = i; menu_view(&v); for (int r = 0; r < v.n; r++) if (v.r[r].sel && map[r] < 0) map[r] = i; }
-  g_sel = sel; ui_build(); menu_view(&v);
+  g_sel = sel; ui_build(); menu_view(&v); g_web_view = 0;
   char upd[24] = ""; { FILE *u = fopen("/data/lpz/update.txt", "r"); if (u) { if (fgets(upd, sizeof upd, u)) upd[strcspn(upd, "\r\n\"\\")] = 0; fclose(u); } }   /* versao nova (o launcher grava) */
   size_t L = (size_t)snprintf(o, n, "{\"page\":%d,\"sel\":%d,\"open\":%d,\"game\":%d,\"upd\":\"%s\",\"rows\":[", page, sel, g_menu_open, WEB_IN_GAME, upd);
   for (int r = 0; r < v.n && L < n - 400; r++) {

@@ -86,3 +86,10 @@ No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (
 - Solo con MihawkGen + Guard y resolucion 50/55/60 % (no con "Off", que usa el pipe sin Guard, ni con Lossless).
 - Seguridad: si el pipe 10 no monta o cae en los primeros 15 s, la opcion se apaga sola y avisa.
 - Limitacion conocida: el cuadro real afilado pasa a ser el "anterior" de la siguiente interpolacion, asi que el generado se mezcla de uno afilado y otro sin afilar. Sin probar en consola.
+
+## Interruptor general ("Payload enabled", solo en la pagina web)
+- Fila **Payload enabled (master switch)** en *More settings* de la web (no aparece en el panel del juego ni se alcanza con el mando). Guarda `payload_off=1` en `/data/lpz/config.txt`.
+- Con el interruptor **apagado**: el launcher (`auto`) no dispara boot3 ni el injector y solo sigue sirviendo la pagina para poder volver a encenderlo; si boot3 ya estaba esperando, al ver el juego sale sin parchear; si el injector llega a arrancar, sale sin enganchar nada. Con eso LPZ no escribe nada en el juego en ese arranque.
+- Apagarlo **con el juego abierto**: el injector hace su desmontaje normal (devuelve el controle y la tasa, para la lista de GPU, desinstala el gancho) y sale; la pagina vuelve al launcher. Lo que boot3 ya parcheo (resolucion, arreglos, rutina del 3er buffer) no se puede deshacer en caliente y queda hasta reiniciar el juego.
+- Encenderlo de nuevo: vale desde el **siguiente arranque del juego** (no se vuelve a montar a mitad de partida).
+- La lectura es del disco (`shared/payload_off.h`), no depende del menu.
