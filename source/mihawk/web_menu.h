@@ -51,7 +51,7 @@ static size_t w_js(char *o, size_t n, const char *t) {   /* texto JSON entre asp
 static size_t web_state(char *o, size_t n, int page, int sel) {
   int gp = g_page, gs = g_sel, od = g_ov_dirty, hw = g_hwarn; char h1[64], h2[64]; memcpy(h1, g_h1, 64); memcpy(h2, g_h2, 64);
   static uint8_t ui_keep[MH_UI_BYTES]; memcpy(ui_keep, g_ui, sizeof g_ui);
-  int nit = page ? NADV : NMAIN; static int map[24]; for (int i = 0; i < 24; i++) map[i] = -1;
+  int nit = page == 2 ? NFX : page ? NADV : NMAIN; static int map[24]; for (int i = 0; i < 24; i++) map[i] = -1;
   static struct md_view v;
   g_page = page; g_web_view = 1;
   for (int i = 0; i < nit; i++) { g_sel = i; menu_view(&v); for (int r = 0; r < v.n; r++) if (v.r[r].sel && map[r] < 0) map[r] = i; }
@@ -97,10 +97,10 @@ static const char WEB_HTML[] =
 "else if(r.k==2){var sg='';if(r.n>0){sg='<span class=sg>';for(var x=0;x<r.n;x++)sg+='<i'+(x<=r.b?' class=a':'')+'></i>';sg+='</span>'}"
 "h+=\"<div class='r\"+c+\"' \"+on+\"sel(\"+r.it+\")'><span class=lb>\"+e(r.l)+\"</span><span class=v>\"+sg+\"<span class=ar onclick='event.stopPropagation();act(\"+r.it+\",\\\"l\\\")'>&#8249;</span><span class='\"+(r.w?'w':r.dim?'d':'')+\"'>\"+e(r.v)+\"</span><span class=ar onclick='event.stopPropagation();act(\"+r.it+\",\\\"r\\\")'>&#8250;</span></span></div>\"}"
 "else if(r.k==3)h+=\"<div class='r\"+c+\"' \"+on+\"if(confirm(\\\"Send the LPZ log to the developer?\\\"))act(\"+r.it+\",\\\"x\\\")'><span class=lb>\"+e(r.l)+'</span></div>';"
-"else if(r.k==4)h+=\"<div class='r\"+c+\"' \"+on+\"go(1,0)'><span class=lb>\"+e(r.l)+\"</span><span class=ar>&#8250;</span></div>\";"
+"else if(r.k==4)h+=\"<div class='r\"+c+\"' \"+on+\"go(\"+(r.on==2?2:1)+\",0)'><span class=lb>\"+e(r.l)+\"</span><span class=ar>&#8250;</span></div>\";"
 "else if(r.k==6){var d='';for(var x=0;x<r.n;x++)d+='<i'+(x==r.b?' class=a':'')+'></i>';h+=\"<div class='ps\"+c+\"' \"+on+\"sel(\"+r.it+\")'><span onclick='event.stopPropagation();act(\"+r.it+\",\\\"l\\\")'>&#8249;</span>\"+e(r.l)+\"<span onclick='event.stopPropagation();act(\"+r.it+\",\\\"r\\\")'>&#8250;</span></div><div class=dots>\"+d+'</div>'}"
 "else if(r.k==7)h+='<div class=ds>'+e(r.l)+'</div>';else if(r.k==8)h+=\"<div class='hp\"+(r.w?' w':'')+\"'>\"+e(r.l)+'</div>';else if(r.k==10)h+='<div class=gap></div>';"
-"else if(r.k==9)h+='<div class=ft>'+(j.page?\"<a onclick='go(0,3)'>&#8249; Back</a>\":'<span>Menu in game: '+e(r.v)+'</span>')+'<span>Saved automatically</span></div>'}"
+"else if(r.k==9)h+='<div class=ft>'+(j.page?\"<a onclick='go(\"+(j.page==2?1:0)+\",\"+(j.page==2?0:3)+\")'>&#8249; Back</a>\":'<span>Menu in game: '+e(r.v)+'</span>')+'<span>Saved automatically</span></div>'}"
 "if(j.upd)h=\"<a class=up href='https://github.com/Lilpez/LPZ-Framegen/releases/latest' target=_blank>Kuri - LPZ \"+e(j.upd)+\" is out. Download it on GitHub &#8250;</a>\"+h;"
 "document.getElementById('m').innerHTML=h+'<div class=note>'+(j.game?'Changes apply in the game right away.':'')+'</div>'}"
 "function sel(i){S=i;load()}load();setInterval(load,1500)</script></body></html>";
@@ -113,11 +113,11 @@ static void web_serve(int s) {
   if (!strncmp(req, "GET / ", 6) || !strncmp(req, "GET /? ", 7)) { ct = "text/html; charset=utf-8"; bl = sizeof WEB_HTML - 1; memcpy(body, WEB_HTML, bl); }
   else if (!strncmp(req, "GET /state?", 11) || !strncmp(req, "POST /act?", 10)) {
     web_before();
-    int p = w_arg(req, "p=") == 1 ? 1 : 0, sl = w_arg(req, "s="); if (sl < 0 || sl >= (p ? NADV : NMAIN)) sl = 0;
+    int p = w_arg(req, "p="); if (p < 0 || p > 2) p = 0; int sl = w_arg(req, "s="); if (sl < 0 || sl >= (p == 2 ? NFX : p ? NADV : NMAIN)) sl = 0;
     if (req[0] == 'P') {
       const char *k = strstr(req, "k="); char kc = k ? k[2] : 0;
       uint32_t bt = kc == 'r' ? BT_RIGHT : kc == 'l' ? BT_LEFT : kc == 'x' ? BT_CROSS : 0;
-      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p && sl == AV_BACK) || (p && sl == AV_REPORT && bt != BT_CROSS);   /* paginas: na propria pagina */
+      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && sl == AF_BACK) || (p == 1 && sl == AV_REPORT && bt != BT_CROSS);   /* paginas: na propria pagina */
       if (bt && !skip) { int gp = g_page, gs = g_sel; menu_change(p, sl, bt); g_page = gp; g_sel = gs;
         if (!p && sl == IT_GEN && !g_menu_open && lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Switching generator...");
         web_after(); }

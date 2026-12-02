@@ -1,0 +1,62 @@
+#version 450
+// Kuri - LPZ: filtro de imagen (nitidez + color), independiente del generador de cuadros.
+// Se aplica en el cuadro REAL del juego (3840x2160, buffer de pantalla) al principio de la lista de la GPU, antes de que el
+// generador lo lea: el generado hereda el ajuste porque interpola cuadros ya ajustados.
+// Interfaz psbc (sin push constants): binding 0 = imagen de pantalla (storage, en el sitio), binding 1 = buffer UI (palabras).
+//   UI: w[4] = 0x46584F4E ("FXON", si no esta, NO hace nada), w[5] brillo (+/-), w[6] contraste, w[7] saturacion,
+//       w[8] temperatura (-1 fria .. +1 calida), w[9] gamma, w[10] vibrance, w[11] nitidez: escala RCAS (2^-stops; 0 = sin nitidez)
+// PHASE 0 / 1: la nitidez lee 4 vecinos, y en el sitio eso es una carrera. Se hace en 2 pasadas tipo tablero de ajedrez: la 0
+//   escribe los pixeles (x+y) pares leyendo solo impares (que nadie toca en esa pasada); la 1 los impares leyendo los pares
+//   ya ajustados. PHASE 2: solo color, todos los pixeles de una vez.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, rgba8) uniform image2D img;
+layout(std430, binding = 1) readonly buffer UI { uint w[]; } ui;
+#ifndef PHASE
+#define PHASE 2
+#endif
+const ivec2 SZ = ivec2(3840, 2160);
+float F(uint i) { return uintBitsToFloat(ui.w[i]); }
+
+vec3 grade(vec3 c) {
+	float bri = F(5u), con = F(6u), sat = F(7u), tmp = F(8u), gam = F(9u), vib = F(10u);
+	c *= vec3(1.0 + 0.10 * tmp, 1.0, 1.0 - 0.10 * tmp);
+	c = (c - 0.5) * con + 0.5 + bri;
+	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	float sp = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+	c = mix(vec3(l), c, sat + vib * (1.0 - clamp(sp, 0.0, 1.0)));
+	c = clamp(c, 0.0, 1.0);
+	if (gam != 1.0) c = pow(c, vec3(1.0 / gam));
+	return c;
+}
+vec3 at(ivec2 q, bool raw) {
+	vec3 v = imageLoad(img, clamp(q, ivec2(0), SZ - 1)).rgb;
+	return raw ? v : grade(v);
+}
+
+void main() {
+	ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+#if PHASE == 2
+	ivec2 p = g;
+#else
+	ivec2 p = ivec2(g.x * 2 + ((g.y + PHASE) & 1), g.y);
+#endif
+	if (p.x >= SZ.x || p.y >= SZ.y) return;
+	if (ui.w[4] != 0x46584F4Eu) return;
+	vec4 src = imageLoad(img, p);
+	vec3 e = grade(src.rgb);
+#if PHASE != 2
+	float scale = F(11u);
+	if (scale > 0.0) {
+		bool raw = (PHASE == 1);   // en la pasada 1 los vecinos (pares) ya estan ajustados
+		vec3 b = at(p + ivec2(0, -1), raw), d = at(p + ivec2(-1, 0), raw), f = at(p + ivec2(1, 0), raw), h = at(p + ivec2(0, 1), raw);
+		vec3 mn = min(min(min(b, d), min(f, h)), e);
+		vec3 mx = max(max(max(b, d), max(f, h)), e);
+		vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
+		vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
+		vec3 lobeRGB = max(-hitMin, hitMax);
+		float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * scale;
+		e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+	}
+#endif
+	imageStore(img, p, vec4(clamp(e, 0.0, 1.0), src.a));
+}

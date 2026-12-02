@@ -71,6 +71,19 @@ static int lp_ov_skip(const struct lp_pass *p) {
   return g_lp->kernels[p->k].npush == 6 && p->nbind == 2 && p->ref[1] == -1;      /* boxcopy que limpava o anterior (contador e menu) */
 }
 
+/* [unified] filtro de imagen (source/fx/fx.comp): 3 kernels psbc (PHASE 0/1 = nitidez en tablero de ajedrez, 2 = solo color) que no estan en la tabla
+ * del pipe: se colocan en el espacio libre de la alocacion y se emiten al principio de cada lista, sobre el cuadro real (-2). Independiente del generador. */
+#include "fx_k.h"
+#define FX_K 240u   /* kernel sintetico: pasa en lp_pass.k (uint8); el pipe tiene < 50 */
+static struct lp_kernel g_fxk[3];
+static int g_fxm;                 /* montado: 0 = no, 1 = solo color, 2 = nitidez + color */
+static int g_fx_mount_want;       /* lo que se pidio al montar (aunque no se haya podido): el remontaje solo se dispara si CAMBIA */
+static uint64_t g_fx_tbl;         /* offset de las 2 tablas (k = 0, 1) de 64 B */
+static const struct lp_pass FXP[3] = {
+  {FX_K + 0, 2, 2, 0, 240, 270, "IB", {-2, -11}, {0}},
+  {FX_K + 1, 2, 2, 0, 240, 270, "IB", {-2, -11}, {0}},
+  {FX_K + 2, 2, 2, 0, 480, 270, "IB", {-2, -11}, {0}}};
+static const struct lp_kernel *lp_kern(const struct lp_pass *p) { return p->k >= FX_K ? &g_fxk[p->k - FX_K] : &g_lp->kernels[p->k]; }
 static uint64_t lp_img_addr(int i) { return g_va + g_lp->off_images + g_lp->images[i].off; }
 static uint64_t g_gen2; static int g_dbl_tbl;   /* 4o buffer de tela (boot3 da Private); 1 = montando as tabelas da lista dupla */
 /* texturas do jogo achadas na memoria (-20 vetores de movimento, -21 profundidade): lidas como 32_UINT */
@@ -109,7 +122,7 @@ static void lp_image_desc(uint32_t *d, int ref, int k) {
  * (16 se a ULTIMA ligacao for imagem (32), senao 32), na 2a as outras; cada uma alinhada ao seu tamanho */
 static void lp_build_table(uint32_t *t, const struct lp_pass *p, int k) {
   uint32_t at = 0;
-  if (g_lp->kernels[p->k].psbc) {   /* shader compilado pelo psbc: tabela LPZ/psbc (bindings em ordem; T/P como imagem+sampler de 48) */
+  if (lp_kern(p)->psbc) {   /* shader compilado pelo psbc: tabela LPZ/psbc (bindings em ordem; T/P como imagem+sampler de 48) */
     for (int i = 0; i < p->nbind; i++) {
       char ty = p->type[i]; int ref = p->ref[i]; uint32_t *d = t + at / 4;
       if (ty == 'U') {
@@ -157,7 +170,7 @@ static void lp_build_table(uint32_t *t, const struct lp_pass *p, int k) {
   }
 }
 static uint32_t *lp_emit(uint32_t *at, const struct lp_pass *p, uint64_t table, uint64_t mk, uint32_t val, const uint32_t *push, int npush) {
-  struct lp_kernel ko; const struct lp_kernel *kk = &g_lp->kernels[p->k];
+  struct lp_kernel ko; const struct lp_kernel *kk = lp_kern(p);
   if (g_ovk >= 0 && p->k == (uint32_t)g_ovk) { ko = *kk; ko.off = (uint32_t)g_ovk_off; ko.rsrc1 = OVK_R1; ko.rsrc2 = OVK_R2; kk = &ko; }   /* (0019) contador novo */
   else if (g_gdk >= 0 && p->k == (uint32_t)g_gdk) { ko = *kk; ko.off = (uint32_t)g_gdk_off; ko.rsrc1 = GDK_R1; ko.rsrc2 = GDK_R2; kk = &ko; }   /* (0021) Guard novo */
   uint64_t cva = g_va + kk->off;                         /* codigo no inicio da alocacao */
@@ -185,6 +198,14 @@ static uint32_t *gpu_ts(uint32_t *at, uint64_t a) {
   at[2] = 0x60000000u; at[3] = (uint32_t)a; at[4] = (uint32_t)(a >> 32); at[5] = 0; at[6] = 0; at[7] = 0;
   return at + 8;
 }
+/* [unified] el filtro, al principio de la lista: sobre el cuadro real ANTES de que el generador (o nadie) lo lea; el contador y el menu se dibujan despues (sin filtrar) */
+static uint32_t *fx_emit(uint32_t *at, int k, uint64_t mk, uint32_t *val) {
+  if (!g_fxm) return at;
+  static const uint32_t z0[1] = {0}; uint64_t table = g_va + g_fx_tbl + (uint64_t)k * 64;
+  if (g_fxm == 2) { at = lp_emit(at, &FXP[0], table, mk, (*val)++, z0, 0); at = lp_emit(at, &FXP[1], table, mk, (*val)++, z0, 0); }
+  else at = lp_emit(at, &FXP[2], table, mk, (*val)++, z0, 0);
+  return at;
+}
 static int g_prof_pass[24], g_prof_n;   /* perfil por passe: indice do passe de cada marca */
 static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *ov, uint32_t *ovn, uint32_t *cap) {
   uint64_t mk = g_va + g_lp->off_mark;
@@ -206,6 +227,7 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
     at[4] = (uint32_t)save; at[5] = (uint32_t)(save >> 32); at += 6;            /* COPY_DATA registrador -> memoria */
     v[0] = g_lp->scr_waves | ((g_lp->scr_wave >> 10) << 12); at = sh(at, 0xb860, 1, v);
   }
+  at = fx_emit(at, k, mk, &val);   /* [unified] filtro de imagen (real, antes del generador) */
   *ovn = 0; cap[0] = cap[1] = 0; int ts_mid = 0;
   /* (0019) contador no quadro ATUAL antes de tudo: o anterior ja tem o mesmo contador, a frame gen ve a caixa parada */
   if (!solo) { int got_ov = 0, got_mn = 0;   /* (0027) e o menu tambem: o primeiro de cada no quadro atual */
@@ -300,6 +322,7 @@ static uint32_t lp_build_dbl(uint32_t *w, int k, uint32_t *ov) {
   }
   uint32_t ovn = 0;
   for (int j = 0; j < 4; j++) ov[j] = 0;
+  at = fx_emit(at, k, mk, &val);   /* [unified] filtro de imagen (lista doble) */
   { int got_ov = 0, got_mn = 0;   /* (0019/0027) contador e menu no atual antes de tudo */
     for (uint32_t i = 0; i < g_lp->npasses; i++) { const struct lp_pass *p = &g_lp->passes[i];
       if (p->mode == 4 || p->ref[0] != -2) continue;

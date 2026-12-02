@@ -3,3 +3,4 @@ ref/
 *.elf.tmp
 __pycache__/
 build/
+tools/fx/node_modules/
