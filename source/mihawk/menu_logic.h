@@ -91,6 +91,7 @@ static int g_ib = 0;  /* desligado: no PS5 o INDIRECT_BUFFER vindo da lista do j
 static int g_hdr_opt = 1, g_hdr_boot = 1;   /* "hdr=1": frame gen tambem com o jogo em HDR (experimental; o boot3 le ao abrir o jogo) */
 static int g_vig_boot = 1;   /* o que valia quando o jogo abriu (o boot3 aplica na abertura) */
 static int g_weather_raw = 2;   /* [unified] weather_fix: 0 off, 1 siempre, 2 auto (cede si VI-Patch tiene el suyo); el menu no lo degrada a 1 al guardar */
+static int g_sharpr = 0;   /* [unified] nitidez del cuadro REAL (RCAS sobre cada cuadro del juego): pipe 10 (MihawkGen + Guard + 2 pasos). Experimental: apagada por defecto */
 static int g_unlock = 1, g_unlock_boot = 1;   /* [unified] unlock=1: 60 FPS reales + framegen a 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
 static int g_hdr_guard = 1, g_no_vig = 1, g_weather = 1, g_weather_boot = 1, g_network = 1;   /* (0012) g_network: 0 = sem pagina e sem report */   /* (0004) g_weather: correcao de clima embutida */
 static int g_hdr_guard_dummy_0004;   /* em HDR fica o gerador puro (30/11: a textura de vetores do jogo chega com LIXO em HDR; "hdr_guard=1" so para teste); "no_vignette=0": vignette do jogo (o boot3 le) */
@@ -119,6 +120,7 @@ static void settings_load(void) {
       if (cfg_int(l, "no_vignette", &v)) g_no_vig = v != 0;
       if (cfg_int(l, "network", &v)) g_network = v != 0;   /* (0012, ideia da danidomi) */
       if (cfg_int(l, "weather_fix", &v)) { g_weather = v != 0; g_weather_raw = v < 0 || v > 2 ? 2 : v; }
+      if (cfg_int(l, "nitidez_real", &v)) g_sharpr = v != 0;   /* [unified] */
       if (cfg_int(l, "unlock", &v)) g_unlock = v != 0;   /* (0004, danidomi) 0 = correcao de clima embutida desligada */
       if (cfg_int(l, "gfx_leve", &v)) g_set.gfx = v == 0;   /* gfx: 1 = como o jogo vem (padrao), 0 = sombras/volumetricos leves */
       if (cfg_int(l, "vg_etapa", &v)) g_vg_stage = v;
@@ -146,8 +148,8 @@ static void settings_load(void) {
 static void settings_save(void) {
   FILE *c = fopen(CFG_PATH, "w");
   if (c) {
-    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\nunlock=%d\n",
-            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather_raw, g_network, g_unlock);
+    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\nunlock=%d\nnitidez_real=%d\n",
+            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather_raw, g_network, g_unlock, g_sharpr);
     fclose(c);
   }
 }
@@ -182,7 +184,7 @@ static void ui_action(int row, int sel, const char *label) {
 /* duas paginas: 0 = principal, 1 = mais ajustes. Cada item tem 2 linhas de explicacao no rodape (linhas 12 e 13). */
 enum { IT_FG, IT_GEN, IT_PRESET, IT_ADV, IT_CLOSE, NMAIN };   /* (0025) Report e (0026) Motion blur foram para More settings */
 /* (0026) More settings: primeiro o que o Custom usa, depois o resto */
-enum { AV_FIX, AV_BLUR, AV_SHARP, AV_RES, AV_FILA, AV_FPS, AV_GFX, AV_VIG, AV_WEATHER, AV_UNLOCK, AV_HDR, AV_CMENU, AV_REPORT, AV_BACK, NADV };
+enum { AV_FIX, AV_BLUR, AV_SHARP, AV_SHARPR, AV_RES, AV_FILA, AV_FPS, AV_GFX, AV_VIG, AV_WEATHER, AV_UNLOCK, AV_HDR, AV_CMENU, AV_REPORT, AV_BACK, NADV };
 static const char *gen_name(void) { return g_set.modo == 7 ? "MihawkGen" : g_set.modo == 6 ? "Lossless" : MODO_NAME[g_set.modo]; }
 /* no menu: so 50% (com aviso de glitches) e 60% */
 static const char *BLUR_NAME[] = {"Off", "Low", "Medium", "High"};
@@ -230,6 +232,7 @@ static void ui_build(void) {
     ui_item(1, g_sel == AV_FIX, "Image fixes", g_hdr_now ? "Light (HDR)" : g_set.fx == (int)FX_FULL ? "Full" : g_set.fx == (int)FX_PERF ? "Light" : "Custom");
     ui_item(2, g_sel == AV_BLUR, "Motion blur", g_hdr_now ? "Off (HDR)" : BLUR_NAME[g_set.blur]);
     ui_item(3, g_sel == AV_SHARP, "Sharpness", SHARP_NAME[g_set.sharp]);
+    ui_item(10, g_sel == AV_SHARPR, "Sharpen real frames", g_sharpr ? "On" : "Off");
     ui_item(4, g_sel == AV_RES, "Render resolution", v);
     ui_item(5, g_sel == AV_FILA, "Input lag", g_set.fila == 3 ? "Smoother" : g_set.fila ? "Lower lag" : "Unlimited");
     ui_item(6, g_sel == AV_FPS, "FPS counter", g_set.fps ? "On" : "Off");
@@ -246,6 +249,7 @@ static void ui_build(void) {
     case AV_FIX: h1 = "Full: all image fixes (heavier).  Light: character"; h2 = "+ subtitle only.  Changing it switches to Custom."; break;
     case AV_BLUR: h1 = "Blurs moving scenery. Feels smoother."; h2 = "Changing it switches the preset to Custom."; break;
     case AV_SHARP: h1 = "Sharpens the image.  4 is the default."; break;
+    case AV_SHARPR: h1 = "FSR-style sharpen on every real frame (EXPERIMENTAL)."; h2 = (RES_VAL[g_res_boot] == 0 || g_set.modo != 7) ? "Needs MihawkGen + Guard and a render resolution." : "Switches the generator (a moment). Costs some GPU."; break;
     case AV_FILA: h1 = "Lower lag: faster controls (default)."; h2 = "Smoother: steadier pacing, a bit more lag."; break;
     case AV_FPS: h1 = "Shows the frame rate in the corner."; break;
     case AV_WEATHER: h1 = "Rain, storms, fog and seasons (Classic fix)."; h2 = "Off: use VI-Patch's Weather fix. Needs a game restart."; break;
@@ -309,6 +313,7 @@ static void menu_view(struct md_view *v) {
     }
     snprintf(val[1], sizeof val[1], "%s", g_set.sharp ? (char[2]){(char)('0' + g_set.sharp), 0} : "Off");
     ROW(MD_VALUE, g_sel == AV_SHARP, 0, NSHARP - 1, (int8_t)(g_set.sharp - 1), 0, 0, "Sharpness", val[1]);
+    ROW(MD_TOGGLE, g_sel == AV_SHARPR, (uint8_t)g_sharpr, 0, 0, 0, 0, "Sharpen real frames", 0);   /* [unified] experimental */
     res_label(g_set.res, val[0], sizeof val[0]);
     ROW(MD_VALUE, g_sel == AV_RES, 0, 3, (int8_t)(res_off(g_set.res) ? -1 : g_set.res), 0, (uint8_t)(g_set.res != g_res_boot || RES_VAL[g_set.res] <= 50), "Render resolution", val[0]);
     ROW(MD_GAP, 0, 0, 24, 0, 0, 0, 0, 0);
@@ -371,6 +376,10 @@ static void menu_change(int page, int sel, uint32_t pressed) {
     if (g_set.res != g_res_boot) snprintf(g_msg, sizeof g_msg, "  Resolution applies after game restart");
     break;
   case AV_SHARP: g_set.sharp = (g_set.sharp + NSHARP + d) % NSHARP; break;
+  case AV_SHARPR:   /* [unified] cambia el pipe (9 <-> 10) cuando se cierra el menu */
+    if (RES_VAL[g_res_boot] == 0 || g_set.modo != 7) snprintf(g_msg, sizeof g_msg, "  Needs MihawkGen + Guard and a render resolution");
+    else { g_sharpr = !g_sharpr; snprintf(g_msg, sizeof g_msg, "  Generator switches when the menu closes"); }
+    break;
   case AV_FILA: g_set.fila = g_set.fila == 2 ? 3 : 2; break;
   case AV_FPS: g_set.fps = !g_set.fps; break;
   case AV_UNLOCK: g_unlock = !g_unlock; if (g_unlock != g_unlock_boot) snprintf(g_msg, sizeof g_msg, "  FPS unlock applies after game restart"); break;
