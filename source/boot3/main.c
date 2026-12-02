@@ -59,10 +59,25 @@ static pid_t find_game(void) {
     if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
   free(buf); return found;
 }
+/* weather_fix: 0 = off, 1 = sempre, 2 = auto (PADRAO, unified): cede se o VI-Patch ja aplicou o seu clima v3 (ver vip_weather_v3) */
 static int read_weather_fix(void) {   /* (0004, danidomi) "weather_fix=0" no config deixa o clima para outro patch */
-  int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
+  int v = 2; FILE *c = fopen("/data/lpz/config.txt", "r");
   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "weather_fix=", 12)) v = atoi(l + 12); fclose(c); }
   return v;
+}
+/* [unified] VI-Patch tem prioridade. Um sitio "marcador" do VI-Patch: se os bytes atuais sao diferentes do original do jogo,
+ * alguem (o VI-Patch) ja o alterou e o LPZ nao disputa o mesmo dominio. Nao escreve nada. */
+struct vip_probe { uint32_t rva; uint8_t len; uint8_t orig[8]; };
+static const struct vip_probe VIP_WEATHER_V3[] = {   /* ref/VI-Patch/src/patches.h g6: gancho 0x151bf25 (cave do clima v3 em 0x8F6A400) */
+  {0x151bf25u, 7, {0x83,0x3d,0xd4,0x64,0xab,0x09,0x00}},
+};
+static int vip_probe_hit(pid_t pid, const struct vip_probe *p, int n) {   /* 1 = alterado por outro, 0 = original, -1 = nao deu para ler */
+  for (int i = 0; i < n; i++) {
+    uint8_t cur[8];
+    if (p[i].len > sizeof cur || kernel_proc_copyout(pid, BASE + p[i].rva, cur, p[i].len)) return -1;
+    if (memcmp(cur, p[i].orig, p[i].len)) return 1;
+  }
+  return 0;
 }
 static int read_no_vignette(void) {
   int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
@@ -269,8 +284,12 @@ int main(void) {
 #ifdef LPZ_SKIP_INTRO
     apply_fix_group(pid, INTRO_FIX, 2, "pular a intro (build de teste)");
 #endif
-    if (read_weather_fix()) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
-    else fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n");
+    { int wf = read_weather_fix();
+      if (wf == 2) { int hit = vip_probe_hit(pid, VIP_WEATHER_V3, 1);
+        fprintf(g_log, "weather_fix: auto, VI-Patch clima v3 %s\n", hit == 1 ? "detectado: LPZ cede" : hit == 0 ? "ausente: LPZ aplica" : "ilegivel: LPZ cede por seguranca");
+        wf = hit == 0; }
+      if (wf) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
+      else if (read_weather_fix() == 0) fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n"); }
     apply_fix_group(pid, MB_FIX, 2, "motion blur");
     if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
     else fprintf(g_log, "vignette: como o jogo vem (no_vignette=0)\n");
