@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compila blob + inyector mihawk en Windows (git-bash). Salidas en build/. Uso: tools/build_mihawk.sh [-DFLAG ...]
 ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
-SDK="${PS5_PAYLOAD_SDK:-C:/Users/Kuri/projects/toolchain/ps5-payload-sdk}"
+SDK="${PS5_PAYLOAD_SDK:-F:/project/ps5-payload-sdk}"
 SDKM="$(cd "$SDK" 2>/dev/null && pwd)"; export PATH="$SDKM/win:$PATH"
 set -e; cd "$ROOT/source/mihawk"
 python -I mkpipe.py

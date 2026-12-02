@@ -3,7 +3,7 @@
 direcciones y comprueba que los 4 accesos rip-relativos caen en UL_SYM_RVA (1) y UL_STATUS_RVA (3), y que ningun salto sale de la cueva."""
 import re, struct, subprocess, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SDK = 'C:/Users/Kuri/projects/toolchain/ps5-payload-sdk/win/'
+SDK = 'F:/project/ps5-payload-sdk/win/'
 ENV = dict(os.environ, PATH=SDK + os.pathsep + os.environ['PATH'])
 u = open(os.path.join(ROOT, 'source/shared/unlock.h'), encoding='utf8').read()
 d = lambda n: int(re.search(r'#define %s\s+(0x[0-9a-fA-F]+)u' % n, u).group(1), 16)

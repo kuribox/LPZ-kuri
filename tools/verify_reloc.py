@@ -4,7 +4,7 @@
  2) la rutina no tiene ningun otro salto/call relativo hacia fuera de si misma (si lo tuviera dejaria de ser reubicable)."""
 import re, subprocess, struct, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SDK = 'C:/Users/Kuri/projects/toolchain/ps5-payload-sdk/win/'
+SDK = 'F:/project/ps5-payload-sdk/win/'
 ENV = dict(os.environ, PATH=SDK + os.pathsep + os.environ['PATH'])
 def disasm(code, name):
     b = os.path.join(ROOT, 'build', 't', name + '.bin'); o = os.path.join(ROOT, 'build', 't', name + '.o')

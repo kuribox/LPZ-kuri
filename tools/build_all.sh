@@ -2,7 +2,7 @@
 # Build completo y verificado: gate de conflictos -> boot3 -> mihawk -> lanzador (un solo ELF). Salida: build/lpz_unified.elf
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
-SDK="${PS5_PAYLOAD_SDK:-C:/Users/Kuri/projects/toolchain/ps5-payload-sdk}"
+SDK="${PS5_PAYLOAD_SDK:-F:/project/ps5-payload-sdk}"
 SDKM="$(cd "$SDK" && pwd)"; export PATH="$SDKM/win:$PATH"
 cd "$ROOT"
 python tools/gen_vi_guard.py
