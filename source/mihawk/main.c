@@ -201,6 +201,8 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
   kernel_mprotect(pid, pg, n, old);
   return rc;
 }
+#include "../shared/unlock.h"   /* [unified] desbloqueo de FPS + 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
+static int g_unlock_mode, g_ul_cap60, g_ul_hdmi_ours, g_ul_div_done;
 
 /* ---------------------------------------------------------------- descritores GFX10 */
 static uint64_t g_va, g_game[2], g_gen;
@@ -1035,8 +1037,17 @@ int main(void) {
     return 1; }
   /* (0019) piso de tempo por entrega do jogo: 28 ms em rdtsc (o jogo e 30 FPS = 33 ms; 60 FPS = velocidade 2x) */
   if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; }
-  g_min_ticks = s.fn_usleep && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(28.0 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
-  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "28 ms com a frame gen gerando" : "desligado (/data/lpz/sem_piso)", g_tsc_mhz);
+  { /* [unified] modo desbloqueo: lo que hizo boot3 (limite de FPS propio) o VI-Patch (60/40 FPS) */
+    uint32_t ulf = 0; kernel_proc_copyout(pid, BASE + 0xE7C6F80u + UL_FLAGS_OFF, &ulf, 4);
+    if ((ulf & 0xff000000u) != UL_FLAGS_MAGIC) ulf = 0;
+    g_ul_hdmi_ours = (ulf & UL_F_HDMI_OURS) != 0;
+    g_ul_cap60 = (ulf & UL_F_FPS_OURS) || ul_vi_cap60();
+    g_unlock_mode = (ulf & UL_F_FPS_OURS) || ul_vi_owns_fps();
+    fprintf(f, "unlock: modo=%d (limite propio=%d, VI-Patch 60/40 FPS=%d, HDMI 120 Hz propio=%d)\n", g_unlock_mode, !!(ulf & UL_F_FPS_OURS), ul_vi_owns_fps(), g_ul_hdmi_ours);
+    if (ulf & UL_F_FPS_OURS) {   /* los globales de tiempo del juego se inicializan despues: se ajustan aqui, ya en juego */
+      if (!ul_apply_live(pid, f)) { fclose(f); notify("LPZ Framegen: live FPS setup failed; see mihawk.txt"); return 1; } } }
+  g_min_ticks = s.fn_usleep && !g_unlock_mode && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(28.0 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
+  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "28 ms com a frame gen gerando" : (g_unlock_mode ? "desligado (modo desbloqueo: el juego corre hasta 60 FPS reales)" : "desligado (/data/lpz/sem_piso)"), g_tsc_mhz);
   /* quadro extra: so com o 4o buffer (boot3 da Private). Conta corrente da tela em unidades de 1 atualizacao (16,67 ms) */
   s.gen_idx2 = -1;
   if (gst[9] == 2) {
@@ -1317,7 +1328,9 @@ int main(void) {
           if (vt0 >= 0 && s.vbl_count > vb0) {
             double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
-            if (hz > 90 && !hz120_warned) { hz120_warned = 1;
+            if (hz >= 110 && g_unlock_mode && g_ul_cap60 && !g_ul_hdmi_ours && !g_ul_div_done) {   /* [unified] 120 Hz negociado por VI-Patch: los divisores los pongo yo (idempotentes) */
+              g_ul_div_done = 1; ul_dividers(pid, f); }
+            if (hz > 90 && !g_unlock_mode && !hz120_warned) { hz120_warned = 1;
               notify("LPZ Framegen: your PS5 is outputting 120 Hz. LPZ is made for 60 Hz: turn off 120 Hz output (or the 120 Hz patch) for smooth 60 FPS"); }
           }
           vb0 = s.vbl_count; vt0 = t;

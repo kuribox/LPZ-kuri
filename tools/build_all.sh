@@ -7,6 +7,9 @@ SDKM="$(cd "$SDK" && pwd)"; export PATH="$SDKM/win:$PATH"
 cd "$ROOT"
 python tools/gen_vi_guard.py
 python tools/check_regions.py            # exit 1 si algo nuestro pisa un parche de VI-Patch o VI-Patch toca el .eh_frame del juego
+python tools/check_shared_sites.py       # los sitios que escriben LPZ y VI-Patch a la vez tienen que llevar los mismos bytes
+python tools/verify_reloc.py             # aritmetica de reubicacion de la rutina del 3er buffer
+python tools/verify_f120.py              # idem para la cueva de negociacion 120 Hz (rip-relativos a status/simbolos)
 sh tools/build_boot3.sh build/boot3.elf
 sh tools/build_mihawk.sh
 cd source/auto && clang --sysroot="$SDK" -target x86_64-sie-ps5 -isysroot "$SDK" -isystem "$SDK/target/include" -L "$SDK/target/lib" \

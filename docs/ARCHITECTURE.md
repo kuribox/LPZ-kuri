@@ -42,3 +42,28 @@ Da igual para las memorias (ninguna region compartida). Para los parches de siti
 - Que `kernel_mprotect(RWX)` deje ejecutar codigo en el `.eh_frame` del **juego** (hay precedente en SceShellCore).
 - Que `proc + 0x3e8` sea la lista dynlib en tu firmware para el proceso del juego (si no, LPZ no inyecta y lo dice en el log).
 - Que la blob PIE se comporte igual que la original en consola.
+
+## Desbloqueo de FPS + framegen (portado de gk-lpz, con el framegen de LPZ)
+Un solo ELF hace las dos cosas: el framegen de LPZ (MihawkGen/Lossless + Guard + menu) y el desbloqueo de gk-lpz (60 FPS reales,
+HDMI 120 Hz, divisores de flip-rate). Config en `/data/lpz/config.txt`: `unlock=1` (por defecto) o `unlock=0` (modo LPZ clasico: 30 reales / 60 Hz).
+Tambien esta en el menu (More settings -> "FPS unlock (60 + 120 Hz)") y en la pagina web de LPZ.
+
+Quien manda en cada dominio (se decide al abrir el juego, leyendo `vipatch.txt`, sin depender del orden de carga):
+
+| Dominio | Si VI-Patch lo tiene activo | Si no |
+|---|---|---|
+| Limite de FPS (4 sitios + globales en vivo) | VI-Patch (`60 FPS`/`40 FPS`): LPZ no escribe nada y adapta el framegen | `boot3` aplica el limite de 60 (gk-lpz), `mihawk` ajusta los globales en vivo |
+| HDMI 120 Hz (slot `sceVideoOutOpen`) | VI-Patch (`120 Hz`): LPZ no engancha el slot | LPZ negocia con la cueva de 111 B en el `.eh_frame` (gk-lpz/HSgod) |
+| 6 divisores de flip-rate | idempotentes: mismos bytes que VI-Patch (`tools/check_shared_sites.py`) | los pone LPZ tras confirmar 120 Hz |
+
+Con el desbloqueo activo (propio o de VI-Patch), `mihawk` apaga el piso de 28 ms por cuadro y el aviso "tu PS5 saca 120 Hz" (ambos eran del modo 30 FPS).
+Si el desbloqueo propio no puede aplicarse (sitios distintos del original), LPZ sigue en modo clasico y lo dice en `boot3.txt`.
+
+Banderas entre `boot3` y `mihawk`: palabra en `0xE7C6F80 + 0x28` = `0x12000000 | bit0 (limite propio) | bit1 (HDMI propio)`.
+Memoria nueva: status 120 Hz en `0xDC86F00` (cola de la pagina del estado), simbolos en `0xA3EDA00`, cueva en `.eh_frame + 0x1800`.
+Resolucion: igual que LPZ/gk-lpz, 50 % o 60 % (menu/`res_pct`); con desbloqueo se recomienda 50 %. `1080p` de VI-Patch manda sobre ella.
+
+## Sin verificar en consola (desbloqueo)
+- Que la negociacion 120 Hz desde el `.eh_frame` se comporte como la de gk-lpz (mismo codigo, otra direccion).
+- Que el framegen de LPZ (cola de 2 flips por cuadro, gancho `SetFlipRate`) mantenga un ritmo limpio a 120 Hz con cuadros reales de 40-60 FPS:
+  gk-lpz lo probo con su propia version simplificada, no con la de LPZ. Si ves tirones, prueba `unlock=0` y avisa.

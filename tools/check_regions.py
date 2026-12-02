@@ -44,6 +44,8 @@ def vi_reserved():
 OURS = [
     ('mihawk estado',               0xDC86000, 0xF00, 'pagina libre segun HSgod/gk-lpz (era 0xE7C7000, de VI-Patch)'),
     ('3er buffer estado',           0xE7C6F80, 0x80,  'hueco entre VI 0xE7C6F50 y 0xE7C7020'),
+    ('120 Hz status (cola pag. bss)',0xDC86F00, 4,   'pegado al final del estado de mihawk (0xDC86000+0xF00); VI no lo usa'),
+    ('120 Hz simbolos (RELRO)',    0xA3EDA00, 24,    'zona libre de RELRO, como HSgod; VI no la usa'),
     ('GOT scePadReadState',         0xA3EA780, 8,     'LPZ lo engancha; VI no'),
     ('GOT sceVideoOutSetFlipRate',  0xA3EAAB8, 8,     'LPZ lo engancha; VI solo lo LEE (re-enganche desactivado)'),
 ]
@@ -61,6 +63,13 @@ def check_got_hooks():
     c = read('vipatch.c')
     return bool(re.search(r'for \(int i = 0; i < 0; i\+\+\)\s*\{\s*/\* re-apply hooks OFF', c))
 
+def check_domains():
+    """El codigo propio solo engancha sceVideoOutOpen / escribe el limite de FPS si VI-Patch no manda en ese dominio."""
+    b = open(os.path.join(ROOT, 'source', 'boot3', 'main.c'), encoding='utf8', errors='ignore').read()
+    ok120 = 'else if (ul_vi_owns_120())' in b and b.count('ul_f120_negotiate(') == 1 and b.index('ul_f120_negotiate(') > b.index('else if (ul_vi_owns_120())')
+    okfps = 'else if (ul_vi_owns_fps())' in b and b.count('ul_apply_cap(') == 1 and b.index('g_ul_fps_ours = ul_preflight') > b.index('else if (ul_vi_owns_fps())')
+    return ok120, okfps
+
 def main():
     res = sorted(vi_reserved()); fail = 0
     for name, a, n, why in OURS:
@@ -75,6 +84,10 @@ def main():
     print('%-28s %s' % ('GOT re-enganches de VI', 'ok     desactivados en VI-Patch' if g else
                         'FALLO  VI-Patch volvio a enganchar RegisterBuffers2/SetFlipRate: revisar'))
     fail += (not g)
+    o120, ofps = check_domains()
+    print('%-28s %s' % ('dominio 120 Hz (GOT Open)', 'ok     solo se engancha si VI-Patch no tiene "120 Hz"' if o120 else 'FALLO  la negociacion 120 Hz no esta condicionada a VI-Patch'))
+    print('%-28s %s' % ('dominio limite de FPS', 'ok     solo se escribe si VI-Patch no tiene "60/40 FPS"' if ofps else 'FALLO  el limite de FPS no esta condicionado a VI-Patch'))
+    fail += (not o120) + (not ofps)
     print('\nreservado VI-Patch (todas las opciones): %d rangos' % len(res))
     return 1 if fail else 0
 

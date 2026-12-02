@@ -120,6 +120,11 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
   kernel_mprotect(pid, pg, n, old);
   return rc;
 }
+#include "../shared/unlock.h"   /* [unified] desbloqueo de FPS + 120 Hz (portado de gk-lpz), VI-Patch manda por dominio */
+static int g_ul_want, g_ul_fps_ours; static uint64_t g_eh_base;
+static void ul_set_flags(pid_t pid, uint32_t bits) {   /* palabra de estado para mihawk: que parte del desbloqueo hice yo */
+  uint32_t cur = 0; kernel_proc_copyout(pid, CAVE_STATE + UL_FLAGS_OFF, &cur, 4);
+  cur = (cur & 0xffffu) | UL_FLAGS_MAGIC | bits; kernel_proc_copyin(pid, &cur, CAVE_STATE + UL_FLAGS_OFF, 4); }
 /* com o processo congelado: 1 = aplicado, 0 = ainda nao carregado (tentar de novo), <0 = desistir */
 static int try_patch(pid_t pid) {
   uint8_t cur[10]; uint64_t created = 0;
@@ -147,7 +152,11 @@ static int try_patch(pid_t pid) {
   { uint64_t ehb = eh_cave_base(pid, g_log);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
     if (!ehb || eh_make_exec(pid, ehb, g_log)) { fprintf(g_log, "cueva de codigo en .eh_frame no disponible: nada aplicado\n");
       notify("LPZ Framegen: could not prepare the code area. Frame generation not started"); return -9; }
-    g_cave_va = ehb + EH_CAVE3_OFF; }
+    g_eh_base = ehb; g_cave_va = ehb + EH_CAVE3_OFF; }
+  g_ul_want = ul_cfg_unlock(); g_ul_fps_ours = 0;   /* [unified] limite de FPS: lo aplico yo salvo que VI-Patch ("60 FPS"/"40 FPS") lo tenga */
+  if (!g_ul_want) fprintf(g_log, "unlock: desactivado (unlock=0): modo LPZ 30 FPS reales / 60 Hz\n");
+  else if (ul_vi_owns_fps()) fprintf(g_log, "unlock fps: VI-Patch (60/40 FPS) se encarga del limite de FPS: LPZ cede y adapta el framegen\n");
+  else g_ul_fps_ours = ul_preflight(pid, g_log) == 0;
   const uint64_t POOL_STOCK = 0x185c00000ULL, POOL_NEW = POOL_STOCK - POOL_CUT;
   for (int i = 0; i < 10; i++) {
     uint64_t v = 0; kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8);
@@ -180,6 +189,8 @@ static int try_patch(pid_t pid) {
   uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
   int ok = !r1 && !memcmp(c2, call, 5);
   fprintf(g_log, "3o buffer: rutina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
+  if (ok && g_ul_fps_ours) { if (ul_apply_cap(pid, g_log)) g_ul_fps_ours = 0; }   /* si falla, sigue el modo 30 FPS de LPZ */
+  if (ok) ul_set_flags(pid, g_ul_fps_ours ? UL_F_FPS_OURS : 0);
   return ok ? 1 : -6;
 }
 /* Correcoes do jogo trazidas do FPS Unlocker (leomars32012-cyber) (PPSA38500 01.002.001), so as correcoes:
@@ -320,6 +331,12 @@ int main(void) {
       fprintf(g_log, "resolucao interna: %d%%\n", pct);
       apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
     if (frozen) kill(pid, SIGCONT); }
+  if (r == 1 && g_ul_want && !game_leaving(pid)) {   /* [unified] 120 Hz: lo negocio yo salvo que VI-Patch ("120 Hz") lo tenga */
+    int cap60 = g_ul_fps_ours || ul_vi_cap60();
+    if (!cap60) fprintf(g_log, "unlock 120 Hz: no hay limite de 60 FPS activo (ni mio ni de VI-Patch): se queda en 60 Hz\n");
+    else if (ul_vi_owns_120()) fprintf(g_log, "unlock 120 Hz: VI-Patch (120 Hz) negocia el HDMI; mihawk pone los divisores al medir la pantalla\n");
+    else if (ul_f120_negotiate(pid, g_eh_base + EH_F120_OFF, 1, g_log)) ul_set_flags(pid, (g_ul_fps_ours ? UL_F_FPS_OURS : 0) | UL_F_HDMI_OURS);
+  }
   fclose(g_log);
   notify(r == 1 ? "LPZ Framegen: third buffer + 128 MB pool ready" : "LPZ Framegen: not applied, see heap.txt");
   return r == 1 ? 0 : 1;
