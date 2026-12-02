@@ -41,8 +41,11 @@ static const struct combo COMBOS[] = {
 static const char *SHARP_NAME[] = {"Off", "1 (soft)", "2", "3", "4 (default)", "5", "6 (strong)"};
 static const float SHARP_VAL[] = {-1.0f, 2.0f, 1.5f, 1.1f, 0.7f, 0.45f, 0.2f};   /* RCAS: escala = 2^-valor */
 #define NSHARP 7
-static const int RES_VAL[] = {50, 55, 60, 65, 67};
-#define NRES 5
+/* [unified] 50 / 55 / 60 % y Off (0 = juego normal: LPZ no toca la resolucion). 65/67 % se quitaron: crashean el juego al abrir. */
+static const int RES_VAL[] = {50, 55, 60, 0};
+#define NRES 4
+static int res_off(int idx) { return RES_VAL[idx] == 0; }
+static void res_label(int idx, char *b, size_t n) { if (RES_VAL[idx]) snprintf(b, n, "%d%%", RES_VAL[idx]); else snprintf(b, n, "Off (normal)"); }
 
 struct settings {
   int fg, modo, res, sharp, fila, fps, c_menu, c_fg, fluxo, preset, gfx, fx, blur;   /* fx: chaves do Guard (1 legenda, 2 borda, 4 textos, 16 zona do carro sem conferencia, 32 sem conferencia geral) */   /* res, sharp, c_menu, c_fg, fluxo: indices; gfx: 0 Performance, 1 Native */
@@ -202,7 +205,7 @@ static void ui_build(void) {
   ((uint32_t *)g_ui)[12] = FXWORD();   /* chaves do Guard + motion blur (os shaders leem a palavra 12) */
   g_ov_dirty = 1;
   char v[64]; const char *h1 = "", *h2 = "";
-  ui_line(0, 5, g_page ? "  LPZ FRAMEGEN  >  More settings" : "  LPZ FRAMEGEN");
+  ui_line(0, 5, g_page ? "  KURI - LPZ  >  More settings" : "  KURI - LPZ");
   ui_line(1, 3, "  60 FPS keeps running behind this menu");
   if (!g_page) {
     const struct preset *pr = &PRESETS[g_set.preset];
@@ -223,7 +226,7 @@ static void ui_build(void) {
     case IT_CLOSE: h1 = "Saves your settings and closes this menu."; break;
     }
   } else {
-    snprintf(v, sizeof v, "%d%%%s", RES_VAL[g_set.res], g_set.res != g_res_boot ? " (restart)" : "");
+    { char rl[24]; res_label(g_set.res, rl, sizeof rl); snprintf(v, sizeof v, "%s%s", rl, g_set.res != g_res_boot ? " (restart)" : ""); }
     ui_item(1, g_sel == AV_FIX, "Image fixes", g_hdr_now ? "Light (HDR)" : g_set.fx == (int)FX_FULL ? "Full" : g_set.fx == (int)FX_PERF ? "Light" : "Custom");
     ui_item(2, g_sel == AV_BLUR, "Motion blur", g_hdr_now ? "Off (HDR)" : BLUR_NAME[g_set.blur]);
     ui_item(3, g_sel == AV_SHARP, "Sharpness", SHARP_NAME[g_set.sharp]);
@@ -239,7 +242,7 @@ static void ui_build(void) {
     ui_action(11, g_sel == AV_REPORT, "Report a problem");   /* (Back: botao O) */
     switch (g_sel) {
     case AV_RES: h1 = "Lower = lighter. Needs a game restart.";
-      h2 = RES_VAL[g_set.res] <= 50 ? "WARNING: 50% is unstable, visual glitches." : "60% is the recommended value."; break;
+      h2 = res_off(g_set.res) ? "Off: game default. Guard is off (plain generator)." : RES_VAL[g_set.res] <= 50 ? "WARNING: 50% is unstable, visual glitches." : RES_VAL[g_set.res] == 55 ? "55%: sharper than 50%, lighter than 60%." : "60% is the recommended value."; break;
     case AV_FIX: h1 = "Full: all image fixes (heavier).  Light: character"; h2 = "+ subtitle only.  Changing it switches to Custom."; break;
     case AV_BLUR: h1 = "Blurs moving scenery. Feels smoother."; h2 = "Changing it switches the preset to Custom."; break;
     case AV_SHARP: h1 = "Sharpens the image.  4 is the default."; break;
@@ -264,7 +267,7 @@ static void ui_build(void) {
 
 /* ---- menu bonito: a vista (linhas do painel) a partir do estado do menu */
 #ifndef LPZ_VERSION
-#define LPZ_VERSION "v1.2.1"
+#define LPZ_VERSION "v1.0"
 #endif
 #include "menu_draw.h"
 static const char *combo_pretty(int i) {   /* "L1+R1+Right" -> "L1 + R1 + Right" */
@@ -306,8 +309,8 @@ static void menu_view(struct md_view *v) {
     }
     snprintf(val[1], sizeof val[1], "%s", g_set.sharp ? (char[2]){(char)('0' + g_set.sharp), 0} : "Off");
     ROW(MD_VALUE, g_sel == AV_SHARP, 0, NSHARP - 1, (int8_t)(g_set.sharp - 1), 0, 0, "Sharpness", val[1]);
-    snprintf(val[0], sizeof val[0], "%d%%", RES_VAL[g_set.res]);
-    ROW(MD_VALUE, g_sel == AV_RES, 0, 2, (int8_t)(RES_VAL[g_set.res] > 50 ? 1 : 0), 0, (uint8_t)(g_set.res != g_res_boot || RES_VAL[g_set.res] <= 50), "Render resolution", val[0]);
+    res_label(g_set.res, val[0], sizeof val[0]);
+    ROW(MD_VALUE, g_sel == AV_RES, 0, 3, (int8_t)(res_off(g_set.res) ? -1 : g_set.res), 0, (uint8_t)(g_set.res != g_res_boot || RES_VAL[g_set.res] <= 50), "Render resolution", val[0]);
     ROW(MD_GAP, 0, 0, 24, 0, 0, 0, 0, 0);
     ROW(MD_VALUE, g_sel == AV_FILA, 0, 0, 0, 0, 0, "Input lag", g_set.fila == 3 ? "Smoother" : g_set.fila ? "Lower lag" : "Unlimited");
     ROW(MD_TOGGLE, g_sel == AV_FPS, (uint8_t)g_set.fps, 0, 0, 0, 0, "FPS counter", 0);
@@ -364,7 +367,7 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   } else switch (sel) {
   case AV_FIX: if (g_hdr_now) snprintf(g_msg, sizeof g_msg, "  HDR: Light only"); else g_set.fx = g_set.fx == (int)FX_FULL ? (int)FX_PERF : (int)FX_FULL; break;
   case AV_BLUR: if (g_hdr_now) snprintf(g_msg, sizeof g_msg, "  HDR: motion blur needs SDR"); else g_set.blur = (g_set.blur + 4 + d) % 4; break;
-  case AV_RES: g_set.res = RES_VAL[g_set.res] == 50 ? 2 : 0;   /* 60% <-> 50% */
+  case AV_RES: g_set.res = (g_set.res + NRES + (d < 0 ? -1 : 1)) % NRES;   /* 50 -> 55 -> 60 -> Off */
     if (g_set.res != g_res_boot) snprintf(g_msg, sizeof g_msg, "  Resolution applies after game restart");
     break;
   case AV_SHARP: g_set.sharp = (g_set.sharp + NSHARP + d) % NSHARP; break;
@@ -412,7 +415,7 @@ static void menu_tick(pid_t pid, uint32_t b, uint64_t now_ms, FILE *log) {
   } else if (!g_combo_fired && g_hold_fg_ms && now_ms - g_hold_fg_ms >= 400) {
     g_combo_fired = 1; g_set.fg = !g_set.fg; settings_save();
     changed = live = 1;
-    notify(g_set.fg ? "LPZ Framegen: frame generation ON" : "LPZ Framegen: frame generation OFF");
+    notify(g_set.fg ? "Kuri - LPZ: frame generation ON" : "Kuri - LPZ: frame generation OFF");
     if (log) fprintf(log, "atalho: frame gen %d\n", g_set.fg);
   } else if (g_menu_open && !(b & (BT_L1 | BT_R1 | BT_L3 | BT_R3))) {   /* (com os botoes do atalho apertados, nao navega) */
     /* navegacao (com repeticao ao segurar cima/baixo) */

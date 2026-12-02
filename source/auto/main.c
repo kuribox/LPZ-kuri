@@ -97,7 +97,7 @@ static int unlocker_running(void) {
 /* (correcao 0001) a consulta de versao usa libSceHttp2/libSceSsl, e com elas o launcher nao iniciava no FW 11.60
  * (nem a 1a notificacao). Desligada por padrao: so entra compilando com -DLPZ_UPDATE_CHECK (e -lSceHttp2 -lSceSsl). */
 #ifdef LPZ_UPDATE_CHECK
-#include "update_check.h"
+/* [unified] sin aviso de versiones nuevas del LPZ original: este build es propio (update_check.h ya no se usa) */
 #endif   /* (v1.2.1) aviso de versao nova (so avisa) */
 static void web_before(void) {
   settings_load(); g_has_lsfg = access("/data/lpz/lossless.pack", R_OK) == 0;
@@ -153,7 +153,7 @@ static void idle(int secs) {   /* espera atendendo a pagina */
 int main(void) {
   mkdir("/data/lpz", 0777);
   /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
-  if (another_launcher()) { notify("LPZ Framegen: already running - restart the console to load a different version"); return 1; }
+  if (another_launcher()) { notify("Kuri - LPZ: already running - restart the console to load a different version"); return 1; }
   remove("/data/lpz/auto_prev.txt"); rename("/data/lpz/auto.txt", "/data/lpz/auto_prev.txt");   /* (0010) guarda o anterior */
   g_log = fopen("/data/lpz/auto.txt", "w");
   logf2("lpz framegen auto: residente");
@@ -162,17 +162,17 @@ int main(void) {
   logf2("passo 2: procurando outro unlocker");
   /* o que a frame gen precisa do jogo FPS Unlocker agora vem no proprio LPZ (boot3). Se ele estiver rodando junto,
    * ele pode destravar o FPS (o padrao dele e fps=60) e brigar com as mesmas correcoes: avisa. */
-  if (unlocker_running()) { logf2("aviso: FPS Unlocker rodando junto (nao e preciso)"); notify("LPZ Framegen: the FPS Unlocker is not needed - remove it from autoload"); }
+  if (unlocker_running()) { logf2("aviso: FPS Unlocker rodando junto (nao e preciso)"); notify("Kuri - LPZ: the FPS Unlocker is not needed - remove it from autoload"); }
   logf2("passo 3: abrindo a pagina (porta 7979)");
   { int wo = web_open(); char l3[64]; snprintf(l3, sizeof l3, "passo 3: pagina rc=%d", wo); logf2(l3); }
   logf2("passo 4: buscando o IP");
   { char ip[32] = "", m[160]; for (int i = 0; i < 10 && !web_ip(ip, sizeof ip); i++) { heartbeat(); sleep(1); }   /* (a rede pode demorar no boot) */
     { char l5[80]; snprintf(l5, sizeof l5, "passo 5: IP=%s, mandando a notificacao", ip[0] ? ip : "(nenhum)"); logf2(l5); }
-    if (ip[0]) snprintf(m, sizeof m, "LPZ Framegen: active. Settings: http://%s:%d", ip, WEB_PORT); else snprintf(m, sizeof m, "LPZ Framegen: automatic frame generation active");
+    if (ip[0]) snprintf(m, sizeof m, "Kuri - LPZ: active. Settings: http://%s:%d", ip, WEB_PORT); else snprintf(m, sizeof m, "Kuri - LPZ: automatic frame generation active");
     notify(m); }
 #ifdef LPZ_UPDATE_CHECK
   logf2("passo 6: consulta de versao");
-  update_check_start();
+  /* update_check_start(); desactivado */
 #endif
   logf2("passo 7: entrando no ciclo do jogo");
   remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
@@ -210,7 +210,7 @@ int main(void) {
     }
     snprintf(line, sizeof line, "ciclo %d: jogo pid=%d 3o buffer=%d hdr=%d", ciclo, pid, ok, hdr); logf2(line);
     if (hdr) {
-      notify("LPZ Framegen: off because HDR is on and HDR mode is Off. Turn HDR off in the PS5 settings, or set hdr_mode=1 in /data/lpz/config.txt");
+      notify("Kuri - LPZ: off because HDR is on and HDR mode is Off. Turn HDR off in the PS5 settings, or set hdr_mode=1 in /data/lpz/config.txt");
     } else if (ok) {
       idle(8);                                     /* deixa a abertura assentar */
       if (find_game() == pid) {
@@ -219,7 +219,7 @@ int main(void) {
         snprintf(line, sizeof line, "ciclo %d: frame gen disparada rc=%d", ciclo, r); logf2(line);
       }
     } else {
-      notify("LPZ Framegen: third buffer missing, frame generation not started");
+      notify("Kuri - LPZ: third buffer missing, frame generation not started");
     }
     /* 3. espera o jogo fechar */
     while (find_game() == pid) idle(2);

@@ -67,3 +67,13 @@ Resolucion: igual que LPZ/gk-lpz, 50 % o 60 % (menu/`res_pct`); con desbloqueo s
 - Que la negociacion 120 Hz desde el `.eh_frame` se comporte como la de gk-lpz (mismo codigo, otra direccion).
 - Que el framegen de LPZ (cola de 2 flips por cuadro, gancho `SetFlipRate`) mantenga un ritmo limpio a 120 Hz con cuadros reales de 40-60 FPS:
   gk-lpz lo probo con su propia version simplificada, no con la de LPZ. Si ves tirones, prueba `unlock=0` y avisa.
+
+## Resolucion (Render resolution) y nombre
+- Valores: **50 / 55 / 60 %** y **Off (normal)**. El boton/web recorre 50 -> 55 -> 60 -> Off. `res_pct=0` en `config.txt` = Off. 65/67 % se quitaron (crashean el juego al abrir; antes ya se recortaban a 60).
+- **Off** = LPZ no toca la resolucion (el juego usa la suya, ~67 % en 4K). El Guard esta dimensionado para texturas <= 2304x1312 (60 %), asi que con Off se usa el **MihawkGen sin Guard** (`want_kind() == 0`); se pierden los arreglos del Guard (cabeza/pelo, subtitulos). Sin verificar en consola.
+- Con Off o con `1080p`/`720p` de VI-Patch activos, `mihawk` ya no "restaura" la resolucion (`enforce_needs`).
+- Nombre visible: **Kuri - LPZ** (avisos, titulo y cabecera de la web, cabecera del menu del juego). Version mostrada: `v1.0`. Los comentarios de atribucion del codigo original se mantienen (GPL-3.0).
+- El aviso de versiones nuevas del LPZ original esta desactivado (apuntaba a las releases de Lilpez y habria sugerido sustituir este build).
+
+## Sobre la nitidez
+No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (TAA2U) la sube. Lo unico de FSR es **RCAS** (`rcas.comp`, MIT), que se aplica **solo al cuadro generado** para igualarlo a los reales; el ajuste "Sharpness" (0-6, defecto 4) regula esa fuerza. Los cuadros reales no se sharpean.

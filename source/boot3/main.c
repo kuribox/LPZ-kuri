@@ -144,14 +144,14 @@ static int try_patch(pid_t pid) {
     if (kernel_proc_copyout(pid, CAVE_STATE, rec, sizeof rec)) return 0;
     for (size_t i = 0; i < sizeof rec; i++) used |= rec[i];
     if (used) { fprintf(g_log, "registro do 3o buffer (%#llx) em uso por outro patch: nada aplicado\n", (unsigned long long)CAVE_STATE);
-      notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return -8; } }
+      notify("Kuri - LPZ: another game patch uses the memory LPZ needs. Frame generation not started"); return -8; } }
   { const char *vc = vi_hard_conflict();   /* [unified] VI-Patch manda: una opcion suya activada pisa nuestro codigo -> no tocamos nada */
     if (vc) { fprintf(g_log, "VI-Patch \"%s\" activado: choca con el codigo de LPZ; nada aplicado (VI-Patch tiene prioridad)\n", vc);
-      notify("LPZ Framegen: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return -9; }
+      notify("Kuri - LPZ: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return -9; }
   }
   { uint64_t ehb = eh_cave_base(pid, g_log);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
     if (!ehb || eh_make_exec(pid, ehb, g_log)) { fprintf(g_log, "cueva de codigo en .eh_frame no disponible: nada aplicado\n");
-      notify("LPZ Framegen: could not prepare the code area. Frame generation not started"); return -9; }
+      notify("Kuri - LPZ: could not prepare the code area. Frame generation not started"); return -9; }
     g_eh_base = ehb; g_cave_va = ehb + EH_CAVE3_OFF; }
   g_ul_want = ul_cfg_unlock(); g_ul_fps_ours = 0;   /* [unified] limite de FPS: lo aplico yo salvo que VI-Patch ("60 FPS"/"40 FPS") lo tenga */
   if (!g_ul_want) fprintf(g_log, "unlock: desactivado (unlock=0): modo LPZ 30 FPS reales / 60 Hz\n");
@@ -247,7 +247,7 @@ static struct fix_site g_res_fix = {0x62eadc0u, 18,
 static int read_res_pct(void) {   /* "res_pct=" no config do LPZ (menu: Render resolution); padrao 60 */
   int v = 60; FILE *c = fopen("/data/lpz/config.txt", "r");
   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "res_pct=", 8)) v = atoi(l + 8); fclose(c); }
-  return v >= 50 && v <= 60 ? v : 60;   /* (v1.2.1) acima de 60% o jogo crasha na abertura: valor antigo (65/67%) vira 60 */
+  return v == 0 ? 0 : v >= 50 && v <= 60 ? v : 60;   /* [unified] 0 = Off: el juego usa su resolucion normal */   /* (v1.2.1) acima de 60% o jogo crasha na abertura: valor antigo (65/67%) vira 60 */
 }
 static int read_native_gfx(void) {   /* (30/11) padrao: graficos como o jogo vem (muita gente ja usa outros patches).
    * "gfx_leve=1" no config do LPZ liga sombras e volumetricos mais leves. (A chave antiga graficos_nativos e ignorada.) */
@@ -282,10 +282,10 @@ int main(void) {
   g_log = fopen("/data/lpz/boot3.txt", "w"); if (!g_log) return 1;
   setvbuf(g_log, NULL, _IONBF, 0);
   fprintf(g_log, "lpz framegen boot3: esperando o jogo abrir\n");
-  if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("LPZ Framegen: close the game and run again"); return 1; }
+  if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("Kuri - LPZ: close the game and run again"); return 1; }
 #ifndef WAIT_FOREVER
   /* (0035) disparado de novo pelo launcher depois de o jogo fechar (ou dos 10 min): espera calado */
-  if (access("/data/lpz/boot3_quieto", F_OK)) notify("LPZ Framegen: ready. Start the game");
+  if (access("/data/lpz/boot3_quieto", F_OK)) notify("Kuri - LPZ: ready. Start the game");
   else { remove("/data/lpz/boot3_quieto"); fprintf(g_log, "(de novo, sem notificacao)\n"); }
 #endif
   long start = ms_now(); pid_t pid = -1;
@@ -327,6 +327,7 @@ int main(void) {
     else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
     int pct = read_res_pct(); build_res_fix(pct);
     if (vi_on("1080p")) fprintf(g_log, "resolucao interna: VI-Patch (1080p) se encarga: LPZ cede\n");
+    else if (pct == 0) fprintf(g_log, "resolucao interna: Off (juego normal): LPZ no la toca\n");
     else {
       fprintf(g_log, "resolucao interna: %d%%\n", pct);
       apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
@@ -338,6 +339,6 @@ int main(void) {
     else if (ul_f120_negotiate(pid, g_eh_base + EH_F120_OFF, 1, g_log)) ul_set_flags(pid, (g_ul_fps_ours ? UL_F_FPS_OURS : 0) | UL_F_HDMI_OURS);
   }
   fclose(g_log);
-  notify(r == 1 ? "LPZ Framegen: third buffer + 128 MB pool ready" : "LPZ Framegen: not applied, see heap.txt");
+  notify(r == 1 ? "Kuri - LPZ: third buffer + 128 MB pool ready" : "Kuri - LPZ: not applied, see heap.txt");
   return r == 1 ? 0 : 1;
 }
