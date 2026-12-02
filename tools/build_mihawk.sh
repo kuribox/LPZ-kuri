@@ -4,7 +4,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
 SDK="${PS5_PAYLOAD_SDK:-F:/project/ps5-payload-sdk}"
 SDKM="$(cd "$SDK" 2>/dev/null && pwd)"; export PATH="$SDKM/win:$PATH"
 set -e; cd "$ROOT/source/mihawk"
-python -I ../../tools/gen_mgs.py
 python -I mkpipe.py
 python -I -c "b=open('../menu/font.bin','rb').read();open('font_bin.h','w',newline='').write('#define FONT_LEN %d\n#define FONT_LEN2 0\nstatic const unsigned char FONT[%d] = {%s};\n'%(len(b),len(b),','.join(str(x) for x in b)))" 2>/dev/null || true
 clang -target x86_64-unknown-none -ffreestanding -fPIE -mno-red-zone -fno-stack-protector -fno-builtin -mgeneral-regs-only -fno-jump-tables -O2 -Wall -c blob.c -o blob.o

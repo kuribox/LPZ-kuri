@@ -548,7 +548,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
      * normal (o mesmo que roda depois da intro) e so libera com as texturas estaveis numa nova busca. */
     g_vg_hold = 1; g_vg_early = 1; fprintf(f, "vetores do jogo: prontos ja na montagem (intro pulada?): frame gen espera o jogo assentar\n");
   }
-  if (g_lp->need_ext && (!g_ext_addr[0] || !g_ext_addr[1] || g_ext_w[0] > ((g_lp == &LH50 || g_lp == &LG50 || LP_IS_MG(g_lp)) ? 2304u : 2580u) || g_ext_h[0] > ((g_lp == &LH50 || g_lp == &LG50 || LP_IS_MG(g_lp)) ? 1312u : 1452u))) {   /* 1312: a textura provisoria da tela de carregamento em 60% (2304x1312, issue #11) */
+  if (g_lp->need_ext && (!g_ext_addr[0] || !g_ext_addr[1] || g_ext_w[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 2304u : 2580u) || g_ext_h[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 1312u : 1452u))) {   /* 1312: a textura provisoria da tela de carregamento em 60% (2304x1312, issue #11) */
     fprintf(f, "vetores do jogo: texturas fora do previsto (%ux%u)\n", g_ext_w[0], g_ext_h[0]);
     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
     return 0; }
@@ -558,7 +558,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
   if (g_ovk >= 0) {
     uint64_t a = (g_lp->off_ui + 4096 + FONT_LEN + 255) & ~255ULL, lim = g_lp->off_images;
-    if (s->pipe_kind >= 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
+    if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
     if (a + sizeof OVK_CODE > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
     if (a + sizeof OVK_CODE <= lim) {
       memcpy(ovk, OVK_CODE, sizeof ovk);
@@ -574,7 +574,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   if (g_gdk >= 0 && (g_lp->kernels[g_gdk].npush != 2 || g_lp->kernels[g_gdk].scratch || ((g_lp->kernels[g_gdk].rsrc2 >> 1) & 31) != ((GDK_R2 >> 1) & 31))) g_gdk = -1;
   if (g_gdk >= 0 && g_ovk >= 0) {
     uint64_t a = (g_ovk_off + sizeof OVK_CODE + 255) & ~255ULL, lim = g_lp->off_images;
-    if (s->pipe_kind >= 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
+    if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
     if (g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;                       /* o contador foi para a sobra do codigo */
     if (a + sizeof GDK_CODE <= lim) {
       memcpy(gdk, GDK_CODE, sizeof gdk);
@@ -619,7 +619,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
            (!g_lp->init || upload(pid, lp_img_addr(g_lp->init_img), g_lp->init, g_lp->init_len, f, "pesos") == 0);
   if (ok) { uint32_t a[4]; kernel_proc_copyout(pid, g_va, a, 16); ok = !memcmp(a, code, 16); fprintf(f, "conferencia ok=%d\n", ok); }
   free(code); free(tables); free(streams);
-  if (ok && s->pipe_kind >= 9) lp_dbl_setup(pid, f, s);   /* quadro extra (so com o 4o buffer) */
+  if (ok && s->pipe_kind == 9) lp_dbl_setup(pid, f, s);   /* quadro extra (so com o 4o buffer) */
   if (ok) pipe_publish(pid, s);
   return ok;
 }
@@ -671,10 +671,9 @@ static void guard_set(uint32_t kind) {
   FILE *gm = fopen(MODE_GUARD, "w"); if (gm) { fprintf(gm, "%u\n", kind); fclose(gm); }
   g_guard_on = 0; g_guard_t = -1;                        /* o laco principal arma a contagem */
 }
-#define MGK (g_sharpr ? 10u : 9u)   /* [unified] 10 = MihawkGen + Guard + nitidez del cuadro real */
 static uint32_t want_kind(void) { if (RES_VAL[g_res_boot] == 0) return 0u;   /* [unified] resolucion Off: el Guard esta dimensionado para <= 60 %, va el MihawkGen sin Guard */
-  if (!g_has_lsfg) return g_set.modo == 7 ? MGK : 0u;
-  return g_set.modo == 7 ? MGK : g_set.modo == 6 ? 8u : g_set.modo == 5 ? 7u : g_set.modo == 4 ? 5u : g_set.modo == 3 ? 6u : g_set.modo == 2 ? 4u : g_set.modo == 1 ? 1u + (uint32_t)g_set.fluxo : 0u; }
+  if (!g_has_lsfg) return g_set.modo == 7 ? 9u : 0u;
+  return g_set.modo == 7 ? 9u : g_set.modo == 6 ? 8u : g_set.modo == 5 ? 7u : g_set.modo == 4 ? 5u : g_set.modo == 3 ? 6u : g_set.modo == 2 ? 4u : g_set.modo == 1 ? 1u + (uint32_t)g_set.fluxo : 0u; }
 static uint64_t kind_size(uint32_t kind) { return kind ? LP_PIPES[kind - 1]->total : MP_OFF_TOTAL; }
 /* espaco que sobra na lista do jogo a cada quadro (os quadros pulados acontecem quando falta) */
 static int g_cb_logged;
@@ -812,7 +811,7 @@ static int lsfg_rebuild(pid_t pid, FILE *f, struct mh_state *s) {
       s->slot_words[6 + k] = lp_build_stream((uint32_t *)(streams + (6 + k) * MH_STREAM_SLOT), k, 0, 1, s->slot_ov[6 + k], &ovn, s->slot_cap[6 + k]);
     }
     ok = upload(pid, g_va + g_lp->off_stream, streams, 8 * MH_STREAM_SLOT, f, "listas") == 0;
-    if (ok && s->pipe_kind >= 9) lp_dbl_setup(pid, f, s);
+    if (ok && s->pipe_kind == 9) lp_dbl_setup(pid, f, s);
     if (ok) pipe_publish(pid, s);
   }
   free(tables); free(streams);
@@ -839,7 +838,7 @@ static int cap_once(pid_t pid, FILE *f, struct mh_state *s, const char *pre, int
   static const char *nome3[8] = {"anterior", "atual", "gerado", "gerado_zoom", "profundidade", "vetores", "x", "x"};
   static const char *nome1[8] = {"anterior", "atual", "vetores", "profundidade", "prof_anterior", "x", "x", "x"};
   static const char *nome5[8] = {"gerado", "zoom_gerado", "zoom_atual", "legenda_gerado", "hud", "profundidade", "x", "x"};
-  const char *const *nome = lp == &LPCAP ? nome1 : (LP_IS_MG(lp) || lp == &LG50) ? nome5 : (lp == &VGP || lp == &LH50) ? nome2 : nome0;
+  const char *const *nome = lp == &LPCAP ? nome1 : (lp == &MG || lp == &LG50) ? nome5 : (lp == &VGP || lp == &LH50) ? nome2 : nome0;
   uint8_t *b = malloc(2304 * 1296 * 4); if (!b) return 0;
   for (int j = 0; j < 8; j++) {
     if (!lp->cap_img[j]) continue;
@@ -993,8 +992,7 @@ int main(void) {
      * quase sempre o jogo so foi fechado (ou o console dormiu) antes dos 15 s: fica como esta. Antes ia para "MihawkGen sem Guard"
      * e ficava gravado para sempre (sem a correcao da personagem; visto em varios reports da v1.2). */
     g_guard_msg = bad;
-    if (bad == 10) { g_sharpr = 0; settings_save(); notify("Kuri - LPZ: Sharpen real frames crashed last time - turned off"); }   /* [unified] */
-    if (bad != 9 && bad != 10 && g_set.modo != 7) {
+    if (bad != 9 && g_set.modo != 7) {
       g_set.modo = 7; g_set.fluxo = 0; g_modo_saved = g_set.modo; g_fluxo_saved = 0; settings_save();
       notify("Kuri - LPZ: Lossless stopped early last time - switched back to MihawkGen");
     }
@@ -1248,8 +1246,7 @@ int main(void) {
         uint32_t old_kind = s.pipe_kind; int r = pipe_switch(pid, f, &s, want_kind());
         { char nm[96]; snprintf(nm, sizeof nm, r ? "Kuri - LPZ: %s ready" : "Kuri - LPZ: %s failed, going back", MODO_NAME[g_set.modo]); notify(nm); }
         snprintf(g_msg, sizeof g_msg, r ? "  Ready: %s" : "  Switch failed: reverting", MODO_NAME[g_set.modo]);
-        if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7, 7}; if (want_kind() == 10u) g_sharpr = 0;   /* [unified] si falla el 10, la opcion se apaga */
-          g_set.modo = old_kind <= 10 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
+        if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7}; g_set.modo = old_kind <= 9 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
         ui_push(pid);
         RD(); t_switch = t; gen_switch = s.gen_frames;
       }

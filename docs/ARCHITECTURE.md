@@ -78,15 +78,6 @@ Resolucion: igual que LPZ/gk-lpz, 50 % o 60 % (menu/`res_pct`); con desbloqueo s
 ## Sobre la nitidez
 No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (TAA2U) la sube. Lo unico de FSR es **RCAS** (`rcas.comp`, MIT), que se aplica **solo al cuadro generado** para igualarlo a los reales; el ajuste "Sharpness" (0-6, defecto 4) regula esa fuerza. Los cuadros reales no se sharpean.
 
-## Sharpen real frames (rama `feature/real-sharpen`, EXPERIMENTAL, apagado por defecto)
-- Menu > More settings > **Sharpen real frames** (config `nitidez_real=1`). Aplica RCAS (FSR1, MIT) a cada cuadro REAL del juego, como el sharpen de Lossless en PC. El ajuste *Sharpness* sigue siendo del cuadro generado.
-- Implementacion: nuevo pipe **MGS (kind 10)** = pipe MG + 2 pasos (`boxcopy` cuadro real -> rascunho 4K lineal, `rcas` rascunho -> cuadro real), insertados tras el `vg_blur` del cuadro real y antes de restaurar los pixeles limpios bajo el contador/menu (el texto de LPZ no se afila). Lo genera `tools/gen_mgs.py` a partir de `lsfg_pipe_mg.h` (que no se toca; MGS reutiliza sus kernels, imagenes, codigo y pesos). `tools/check_mgs.py` verifica que solo hay esos 2 pasos y que caben las tablas (327168 B de 327680 B).
-- Con la opcion **apagada** se usa el pipe MG de siempre (kind 9): coste cero. Activarla/desactivarla cambia de pipe al cerrar el menu (como cambiar de generador, unos segundos).
-- Fuerza fija: RCAS `2^-1.2` (= 0.435; `python tools/gen_mgs.py <stops>` para otra; menos stops = mas fuerte). No hay slider: el blob de la GPU tiene solo un hueco para el valor del RCAS del cuadro generado.
-- Solo con MihawkGen + Guard y resolucion 50/55/60 % (no con "Off", que usa el pipe sin Guard, ni con Lossless).
-- Seguridad: si el pipe 10 no monta o cae en los primeros 15 s, la opcion se apaga sola y avisa.
-- Limitacion conocida: el cuadro real afilado pasa a ser el "anterior" de la siguiente interpolacion, asi que el generado se mezcla de uno afilado y otro sin afilar. Sin probar en consola.
-
 ## Interruptor general ("Payload enabled", solo en la pagina web)
 - Fila **Payload enabled (master switch)** en *More settings* de la web (no aparece en el panel del juego ni se alcanza con el mando). Guarda `payload_off=1` en `/data/lpz/config.txt`.
 - Con el interruptor **apagado**: el launcher (`auto`) no dispara boot3 ni el injector y solo sigue sirviendo la pagina para poder volver a encenderlo; si boot3 ya estaba esperando, al ver el juego sale sin parchear; si el injector llega a arrancar, sale sin enganchar nada. Con eso LPZ no escribe nada en el juego en ese arranque.

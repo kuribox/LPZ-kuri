@@ -51,11 +51,9 @@ static int lp_pack_load(const char *path, char *why, size_t whysz) {
 #include "../lsfg/lsfg_pipe_lg50.h"
 #endif
 #include "../lsfg/lsfg_pipe_mg.h"
-#include "../lsfg/lsfg_pipe_mgs.h"   /* [unified] MG + nitidez del cuadro real (kind 10) */
 /* tipos: 1..3 = performance 50/65/75%, 4 = qualidade 50% */
-static const struct lp_pipe *const LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LPCAP, &VGP, &LH50, &LG50, &MG, &MGS};   /* 5 captura, 6 vetores do jogo, 7 hibrido, 8 Lossless + Guard */
-#define LP_NPIPES 10   /* 9 = MihawkGen + Guard, 10 = lo mismo + nitidez del cuadro real [unified] */
-#define LP_IS_MG(p) ((p) == &MG || (p) == &MGS)
+static const struct lp_pipe *const LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LPCAP, &VGP, &LH50, &LG50, &MG};   /* 5 captura, 6 vetores do jogo, 7 hibrido, 8 Lossless + Guard */
+#define LP_NPIPES 9   /* 9 = MihawkGen + Guard */
 #define LP_NVAR 3
 static const struct lp_pipe *g_lp = &MG;
 /* (0019) contador de FPS: o passe (1 imagem de destino, 3 push) e a troca do codigo dele pelo novo (overlay_k.h) */
@@ -83,7 +81,7 @@ static uint64_t g_ext_addr[NEXT]; static uint32_t g_ext_w[NEXT], g_ext_h[NEXT], 
  * embaixo do contador/menu (os passes boxcopy, 2 ligacoes e 6 push) - as imagens internas do Lossless sao RGBA8 de
  * verdade (4 canais de 8 bits com dados da rede); em 10 bits o 4o canal ficava com 2 bits e o quadro saia chuviscado. */
 static int lp_is_disp_img(int ref) {
-  if (LP_IS_MG(g_lp)) return 1;
+  if (g_lp == &MG) return 1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) { const struct lp_pass *p = &g_lp->passes[i];
     if (p->nbind == 2 && g_lp->kernels[p->k].npush == 6 && (p->ref[0] == ref || p->ref[1] == ref)) return 1; }
   return 0;
@@ -245,7 +243,7 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
     if (npush == 2 && (p->push[0] & 0xffff0000u) == 0xEEEE0000u) { at = lp_emit(at, p, table, mk, val++, pext, npush); continue; }
     pext[0] = p->push[0] ? p->push[0] : 2560; pext[1] = p->push[1] ? p->push[1] : 1440;   /* push fixo do passe */
     if (npush == 2 && p->ref[0] <= -20 && p->ref[0] >= -21 && !(p->push[0] & 0x80000000u)) {   /* bit 31: push fixo (gravacao) */ int e = -20 - p->ref[0]; if (g_ext_w[e]) { pext[0] = g_ext_w[e]; pext[1] = g_ext_h[e]; } }
-    at = lp_emit(at, p, table, mk, val++, (npush == 6 || npush == 1) ? p->push : npush == 2 ? pext : zero3, npush);   /* boxcopy: 6 push fixos; [unified] rcas del cuadro real: 1 push fijo */
+    at = lp_emit(at, p, table, mk, val++, npush == 6 ? p->push : npush == 2 ? pext : zero3, npush);   /* boxcopy: 6 push fixos */
     if (p->cap) cap[1] = (uint32_t)(at - w) - cap[0];
     if (npush == 3 && *ovn < 3) ov[(*ovn)++] = (uint32_t)(g_push_at - w);
   }
@@ -341,7 +339,7 @@ static uint32_t lp_build_dbl(uint32_t *w, int k, uint32_t *ov) {
         if (p->ref[0] <= -20 && p->ref[0] >= -21 && !(p->push[0] & 0x80000000u)) { int e = -20 - p->ref[0]; if (g_ext_w[e]) { pext[0] = g_ext_w[e]; pext[1] = g_ext_h[e]; } }
       }
       pp = pext;
-    } else if (npush != 6 && npush != 1) { static const uint32_t z3[3] = {0, 0, 0}; pp = z3; }   /* [unified] npush 1 (rcas real): push fijo del paso */
+    } else if (npush != 6) { static const uint32_t z3[3] = {0, 0, 0}; pp = z3; }
     for (int copy = 0; copy < (lp_binds(p, -3) ? 2 : 1); copy++) {   /* HUD/menu do quadro gerado: nos dois */
       at = lp_emit(at, p, copy ? TBL4(i) : TBL(i), mk, val++, pp, npush);
       if (npush == 3 && ovn < 4) ov[ovn++] = (uint32_t)(g_push_at - w);
