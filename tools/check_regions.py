@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Gate de conflictos: ninguna region propia (codigo, estado, GOT, sitios de parche) puede tocar nada de VI-Patch.
-
-Fuente de verdad = ref/VI-Patch/src (patches.h + vipatch.c + ri_*.h). Se vuelve a ejecutar con cada release nueva
-(`tools/fetch_refs.sh` y luego este script). Sale con codigo 1 si hay solape. Todo en RVA del eboot (base 0x400000).
+"""Gate de conflictos: ninguna region propia (estado, GOT) puede tocar nada de VI-Patch, y VI-Patch no puede usar el
+.eh_frame del juego (donde vive nuestro codigo). Fuente de verdad = ref/VI-Patch/src. Se vuelve a ejecutar con cada release
+nueva (`tools/fetch_refs.sh` y luego este script). Sale con codigo 1 si hay solape. Todo en RVA del eboot (base 0x400000).
 
 Reservado de VI-Patch = TODAS las opciones, activas o no: el usuario puede activarlas cuando quiera, y VI-Patch desactiva
-su propia funcion si encuentra la zona ocupada ("cave area not free: off"), asi que invadirla apaga un parche suyo en silencio.
+su propia funcion si encuentra su cueva ocupada ("cave area not free: off"), asi que invadirla apaga un parche suyo en silencio.
+
+Codigo propio (rutina del 3er buffer + blob de mihawk, ~5.3 KB): NO esta en la lista de abajo porque vive en el FINAL del
+.eh_frame del juego (shared/ehcave.h, direccion calculada en ejecucion). Que eso sea seguro lo comprueba check_eh_unused().
 """
 import re, sys, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +27,6 @@ def vi_reserved():
         for rva, n in arrs.get(m.group(2), []):
             res.append((rva, rva + n, 'VI[%s]' % m.group(1)))
     # cuevas escritas desde codigo C (fuera de las tablas)
-    c = read('vipatch.c')
     def L(h, name):
         m = re.search(r'#define %s\s+(\d+)' % name, read(h)); return int(m.group(1)) if m else None
     res += [(0x8F6B9A0, 0x8F6B9A0 + (L('ri_cave.h', 'RI_CAVE_LEN') or 591), 'VI[radio cave]'),
@@ -34,30 +35,48 @@ def vi_reserved():
             (0x8F6AFE0, 0x8F6AFE0 + 20, 'VI[radio blank]')]
     # bss: VI usa casi todo el par de paginas libres; se reserva entero salvo la ventana que sabemos libre
     res += [(0xE7C6000, 0xE7C6F80, 'VI[bss pagina 0xE7C6000]'), (0xE7C7000, 0xE7C8000, 'VI[bss pagina 0xE7C7000]')]
-    # slots GOT que VI engancha
-    for rva, nm in ((0xA3EAA00, 'sceVideoOutOpen'), (0xA3EAA28, 'RegisterBuffers2'), (0xA3EAAB8, 'SetFlipRate')):
-        res.append((rva, rva + 8, 'VI[GOT %s]' % nm))
+    # GOT: VI solo ESCRIBE el slot sceVideoOutOpen. Los re-enganches de RegisterBuffers2/SetFlipRate estan desactivados
+    # en su codigo (`for (i = 0; i < 0; ...)`); lo comprueba check_got_hooks().
+    res.append((0xA3EAA00, 0xA3EAA08, 'VI[GOT sceVideoOutOpen]'))
     return res
 
-# --- regiones propias (ver FINDINGS) -----------------------------------------------------------------------------
-# (nombre, inicio, tamano, tolerado_si_VI_chain): tolerado = comparte el slot GOT encadenando el valor previo
+# --- regiones propias estaticas ---------------------------------------------------------------------------------
 OURS = [
-    ('mihawk blob (codigo)',        0x8F6A600, 5003, False),
-    ('mihawk estado',               0xDC86000, 0xF00, False),     # movido de 0xE7C7000 (VI lo usa); pagina libre segun HSgod/gk-lpz
-    ('3er buffer cave (codigo)',    0x8F6BC00, 305,  False),
-    ('3er buffer estado',           0xE7C6F80, 0x80, False),
+    ('mihawk estado',               0xDC86000, 0xF00, 'pagina libre segun HSgod/gk-lpz (era 0xE7C7000, de VI-Patch)'),
+    ('3er buffer estado',           0xE7C6F80, 0x80,  'hueco entre VI 0xE7C6F50 y 0xE7C7020'),
+    ('GOT scePadReadState',         0xA3EA780, 8,     'LPZ lo engancha; VI no'),
+    ('GOT sceVideoOutSetFlipRate',  0xA3EAAB8, 8,     'LPZ lo engancha; VI solo lo LEE (re-enganche desactivado)'),
 ]
 
+def check_eh_unused():
+    """VI-Patch solo debe tocar .eh_frame dentro de su port de ShellCore HFR (otro proceso), nunca el del juego."""
+    c = read('vipatch.c')
+    a = c.index('ShellCore HFR'); b = c.index('static void hfr_shellcore'); e = c.index('\n}\n', b)
+    outside = [m.start() for m in re.finditer(r'eh_frame', c) if not (a <= m.start() <= e)]
+    others = [f for f in os.listdir(VI) if f.endswith(('.c', '.h')) and f != 'vipatch.c' and 'eh_frame' in read(f)]
+    return (not outside and not others), outside, others
+
+def check_got_hooks():
+    """El bucle que reengancha RegisterBuffers2/SetFlipRate tiene que seguir desactivado (i < 0)."""
+    c = read('vipatch.c')
+    return bool(re.search(r'for \(int i = 0; i < 0; i\+\+\)\s*\{\s*/\* re-apply hooks OFF', c))
+
 def main():
-    res = sorted(vi_reserved())
-    bad = 0
-    for name, a, n, _ in OURS:
+    res = sorted(vi_reserved()); fail = 0
+    for name, a, n, why in OURS:
         hits = sorted({lbl for s, e, lbl in res if s < a + n and a < e})
-        flag = 'CONFLICTO' if hits else 'ok'
-        bad += bool(hits)
-        print('%-28s [%#x,%#x) %-9s %s' % (name, a, a + n, flag, ', '.join(hits)))
+        st = 'FALLO' if hits else 'ok'; fail += bool(hits)
+        print('%-28s [%#x,%#x) %-6s %s' % (name, a, a + n, st, ', '.join(hits) or why))
+    ok, outside, others = check_eh_unused()
+    print('%-28s %s' % ('.eh_frame del juego', 'ok     VI-Patch solo lo usa en SceShellCore (otro proceso)' if ok else
+                        'FALLO  VI-Patch usa eh_frame fuera de su port de ShellCore: %s %s' % (outside, others)))
+    fail += (not ok)
+    g = check_got_hooks()
+    print('%-28s %s' % ('GOT re-enganches de VI', 'ok     desactivados en VI-Patch' if g else
+                        'FALLO  VI-Patch volvio a enganchar RegisterBuffers2/SetFlipRate: revisar'))
+    fail += (not g)
     print('\nreservado VI-Patch (todas las opciones): %d rangos' % len(res))
-    return 1 if bad else 0
+    return 1 if fail else 0
 
 if __name__ == '__main__':
     sys.exit(main())

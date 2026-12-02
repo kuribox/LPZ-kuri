@@ -18,6 +18,10 @@
 #include <time.h>
 #include <ps5/kernel.h>
 #include "state.h"
+#include "../shared/vi_guard.h"   /* [unified] coexistencia con VI-Patch */
+#include "../shared/ehcave.h"    /* [unified] el codigo vive en el final del .eh_frame del juego */
+static uint64_t g_blob_addr;       /* VA de la blob (se calcula al inyectar) */
+#define MH_BLOB_ADDR g_blob_addr
 #include "pipe.h"
 #include "blob_bin.h"
 #include "blob_off.h"
@@ -1045,15 +1049,22 @@ int main(void) {
   if (!s.fn_dmsize || !s.fn_alloc || !s.fn_map || !s.fn_munmap || !s.fn_release || !s.fn_submit || !s.fn_setflip || !s.fn_mmap || !s.fn_wait || !g_game[0] || !g_game[1]) {
     fclose(f); notify("LPZ Framegen: unresolved symbol"); return 1;
   }
+  { const char *vc = vi_hard_conflict();   /* [unified] VI-Patch manda: una opcion suya activada pisa nuestro codigo -> no tocamos nada */
+    if (vc) { fprintf(f, "VI-Patch (\"%s\") activado: choca con el codigo de LPZ; nada inyectado\n", vc); fclose(f);
+      notify("LPZ Framegen: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return 1; }
+    static uint8_t st0[0xF00]; int stbusy = 0;   /* [unified] la pagina del estado (RVA 0xDC86000) tiene que estar a cero o ser la nuestra */
+    if (kernel_proc_copyout(pid, MH_STATE_ADDR, st0, sizeof st0)) { fprintf(f, "estado ilegible\n"); fclose(f); return 1; }
+    if (*(uint64_t *)st0 != MH_MAGIC) for (size_t i = 0; i < sizeof st0; i++) stbusy |= st0[i];
+    if (stbusy) { fprintf(f, "area del estado (%#llx) en uso por otro patch\n", (unsigned long long)MH_STATE_ADDR); fclose(f);
+      notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return 1; } }
   /* monta tudo antes de tocar no jogo */
   if (kernel_proc_copyin(pid, &s, MH_STATE_ADDR, sizeof s)) { fprintf(f, "falha estado\n"); fclose(f); return 1; }
-  _Static_assert(sizeof BLOB <= MH_BLOB_MAX, "rotina grande demais");
-  { static uint8_t cur[sizeof BLOB]; int busy = 0;   /* (v1.2.1) area livre (zeros/int3) ou ja com a nossa rotina? senao outro patch esta la */
-    if (!kernel_proc_copyout(pid, MH_BLOB_ADDR, cur, sizeof cur) && memcmp(cur, BLOB, sizeof BLOB))
-      for (size_t i = 0; i < sizeof cur; i++) if (cur[i] != 0 && cur[i] != 0xcc) { busy = 1; break; }
-    if (busy) { fprintf(f, "area da rotina (%#llx) em uso por outro patch\n", (unsigned long long)MH_BLOB_ADDR); fclose(f);
-      notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return 1; } }
-  int rc = write_code(pid, MH_BLOB_ADDR, BLOB, sizeof BLOB);
+  _Static_assert(sizeof BLOB <= MH_BLOB_MAX && MH_BLOB_MAX <= EH_BLOB_MAX, "rotina grande demais");
+  { uint64_t ehb = eh_cave_base(pid, f);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
+    if (!ehb || eh_make_exec(pid, ehb, f)) { fprintf(f, "cueva de codigo en .eh_frame no disponible; nada inyectado\n"); fclose(f);
+      notify("LPZ Framegen: could not prepare the code area. Frame generation not started"); return 1; }
+    g_blob_addr = ehb + EH_BLOB_OFF; }
+  int rc = eh_write(pid, MH_BLOB_ADDR, BLOB, sizeof BLOB);   /* [unified] sin devolver la proteccion: tiene que seguir ejecutable */
   uint8_t chk[16]; kernel_proc_copyout(pid, MH_BLOB_ADDR, chk, 16);
   if (rc || memcmp(chk, BLOB, 16)) { fprintf(f, "falha blob\n"); fclose(f); notify("LPZ Framegen: injection failed"); return 1; }
   uint64_t magic = MH_MAGIC; kernel_proc_copyin(pid, &magic, MH_STATE_ADDR, 8);

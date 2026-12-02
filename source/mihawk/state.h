@@ -4,8 +4,8 @@
 /* [unified] estado movido de RVA 0xE7C7000 (la pagina de bss que usa VI-Patch: "Unlock hidden settings", 120 Hz, colorfilter...)
  * a RVA 0xDC86000: pagina libre confirmada por HSgod/gk-lpz y sin uso en VI-Patch (tools/check_regions.py). VA = 0x400000 + RVA. */
 #define MH_STATE_ADDR (0x400000ULL + 0xDC86000ULL)
-#define MH_BLOB_ADDR  0x936A600ULL   /* (v1.2.1) era 0x9369800: o VI Patch poe codigo em 0x936A400..0x936A5FA (PR #12/#25). Vai ate a rotina do 3o buffer (0x936BC00) */
-#define MH_BLOB_MAX   0x1600ULL
+/* [unified] la blob ya no tiene direccion fija: vive al final del .eh_frame del juego (shared/ehcave.h), calculada en ejecucion; main.c define MH_BLOB_ADDR */
+#define MH_BLOB_MAX   0x1600ULL   /* = EH_BLOB_MAX (shared/ehcave.h) */
 #define MH_MAGIC      0x38304C4F4E454D4DULL /* "MMENOL08" */
 #define MH_FMT_ADDR   (0x400000ULL + 0xE7BBA94)
 #define MH_OFF_STREAM 0x70000ULL            /* igual a MP_OFF_STREAM do pipe.h */

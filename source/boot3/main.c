@@ -24,6 +24,9 @@
 #include "cave4.h"   /* versao Private: 3o e 4o buffer (quadro extra quando o jogo atrasa) */
 #else
 #include "cave.h"
+#include "../shared/vi_guard.h"   /* [unified] coexistencia con VI-Patch */
+#include "../shared/ehcave.h"    /* [unified] el codigo vive en el final del .eh_frame del juego */
+static uint64_t g_cave_va;         /* VA de la rutina del 3er buffer (se calcula al aplicar) */
 #endif
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
@@ -137,6 +140,14 @@ static int try_patch(pid_t pid) {
     for (size_t i = 0; i < sizeof rec; i++) used |= rec[i];
     if (used) { fprintf(g_log, "registro do 3o buffer (%#llx) em uso por outro patch: nada aplicado\n", (unsigned long long)CAVE_STATE);
       notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return -8; } }
+  { const char *vc = vi_hard_conflict();   /* [unified] VI-Patch manda: una opcion suya activada pisa nuestro codigo -> no tocamos nada */
+    if (vc) { fprintf(g_log, "VI-Patch \"%s\" activado: choca con el codigo de LPZ; nada aplicado (VI-Patch tiene prioridad)\n", vc);
+      notify("LPZ Framegen: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return -9; }
+  }
+  { uint64_t ehb = eh_cave_base(pid, g_log);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
+    if (!ehb || eh_make_exec(pid, ehb, g_log)) { fprintf(g_log, "cueva de codigo en .eh_frame no disponible: nada aplicado\n");
+      notify("LPZ Framegen: could not prepare the code area. Frame generation not started"); return -9; }
+    g_cave_va = ehb + EH_CAVE3_OFF; }
   const uint64_t POOL_STOCK = 0x185c00000ULL, POOL_NEW = POOL_STOCK - POOL_CUT;
   for (int i = 0; i < 10; i++) {
     uint64_t v = 0; kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8);
@@ -159,11 +170,16 @@ static int try_patch(pid_t pid) {
   uint32_t opts = read_hdr_opt() ? 1u : 0u;              /* bit 0: 3o buffer tambem em HDR */
   kernel_proc_copyin(pid, &opts, CAVE_STATE + 0x24, 4);
   fprintf(g_log, "HDR experimental: %s (hdr_mode no config)\n", opts ? "ligado" : "desligado");
-  int r1 = write_code(pid, CAVE_ADDR, CAVE_CODE, sizeof CAVE_CODE);
-  int r2 = write_code(pid, CAVE_HOOK, CAVE_CALL, 5);
-  uint8_t c1[16], c2[5]; kernel_proc_copyout(pid, CAVE_ADDR, c1, 16); kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
-  int ok = !memcmp(c1, CAVE_CODE, 16) && !memcmp(c2, CAVE_CALL, 5);
-  fprintf(g_log, "3o buffer: rotina rc=%d gancho rc=%d confere=%d\n", r1, r2, ok);
+  /* [unified] la rutina se monta con la direccion real: jmp final a RegisterBuffers2 y la llamada del gancho son relativos */
+  uint8_t code[sizeof CAVE_CODE]; memcpy(code, CAVE_CODE, sizeof code);
+  int32_t jrel = (int32_t)(CAVE_REG2 - (g_cave_va + sizeof code)), crel = (int32_t)(g_cave_va - (CAVE_HOOK + 5));
+  memcpy(code + CAVE_JMP_REL_OFF, &jrel, 4);
+  uint8_t call[5] = {0xe8}; memcpy(call + 1, &crel, 4);
+  int r1 = eh_write(pid, g_cave_va, code, sizeof code);          /* sin devolver la proteccion: tiene que seguir ejecutable */
+  int r2 = r1 ? -1 : write_code(pid, CAVE_HOOK, call, 5);     /* el gancho solo se pone si la rutina quedo bien escrita */
+  uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
+  int ok = !r1 && !memcmp(c2, call, 5);
+  fprintf(g_log, "3o buffer: rutina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
   return ok ? 1 : -6;
 }
 /* Correcoes do jogo trazidas do FPS Unlocker (leomars32012-cyber) (PPSA38500 01.002.001), so as correcoes:
@@ -279,25 +295,30 @@ int main(void) {
     usleep(1000);
   }
   fprintf(g_log, "resultado=%d tentativas=%d\n", r, tries);
-  if (r != 0 && !game_leaving(pid)) { int frozen = !kill(pid, SIGSTOP);         /* correcoes do jogo (do desbloqueador) */
+  if (r != 0 && r != -9 && !game_leaving(pid)) { int frozen = !kill(pid, SIGSTOP);         /* correcoes do jogo (do desbloqueador) */
     apply_fix_group(pid, CLOSE_FIX, 1, "close_fix (fechar o jogo)");
 #ifdef LPZ_SKIP_INTRO
     apply_fix_group(pid, INTRO_FIX, 2, "pular a intro (build de teste)");
 #endif
     { int wf = read_weather_fix();
-      if (wf == 2) { int hit = vip_probe_hit(pid, VIP_WEATHER_V3, 1);
+      if (wf == 2 && (vi_on("Weather fix") || vi_on("Weather fix Classic"))) {
+        fprintf(g_log, "weather_fix: auto, VI-Patch (\"weather fix\" em vipatch.txt) se encarga: LPZ cede\n"); wf = 0; }
+      else if (wf == 2) { int hit = vip_probe_hit(pid, VIP_WEATHER_V3, 1);
         fprintf(g_log, "weather_fix: auto, VI-Patch clima v3 %s\n", hit == 1 ? "detectado: LPZ cede" : hit == 0 ? "ausente: LPZ aplica" : "ilegivel: LPZ cede por seguranca");
         wf = hit == 0; }
       if (wf) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
       else if (read_weather_fix() == 0) fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n"); }
     apply_fix_group(pid, MB_FIX, 2, "motion blur");
-    if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
+    if (vi_on("No Vignette")) fprintf(g_log, "vignette: VI-Patch (No Vignette) se encarga: LPZ cede\n");
+    else if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
     else fprintf(g_log, "vignette: como o jogo vem (no_vignette=0)\n");
     if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
     else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
     int pct = read_res_pct(); build_res_fix(pct);
-    fprintf(g_log, "resolucao interna: %d%%\n", pct);
-    apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)");
+    if (vi_on("1080p")) fprintf(g_log, "resolucao interna: VI-Patch (1080p) se encarga: LPZ cede\n");
+    else {
+      fprintf(g_log, "resolucao interna: %d%%\n", pct);
+      apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
     if (frozen) kill(pid, SIGCONT); }
   fclose(g_log);
   notify(r == 1 ? "LPZ Framegen: third buffer + 128 MB pool ready" : "LPZ Framegen: not applied, see heap.txt");
