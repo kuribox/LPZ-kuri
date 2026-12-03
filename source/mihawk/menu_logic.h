@@ -113,7 +113,6 @@ static void fx_reset_all(void) { fx_reset_colors(); g_fx.mode = 0; g_fx.sharp = 
 /* texto de un paso en un buffer ESTATICO por fila (las filas guardan el puntero: nada de variables locales) */
 static const char *fx_txt(int slot, int v) { static char b[16][16]; if (v) snprintf(b[slot & 15], 16, "%+d", v); else snprintf(b[slot & 15], 16, "0"); return b[slot & 15]; }
 static int g_hz120 = 1, g_hz120_boot = 1;   /* [unified] salida HDMI a 120 Hz, aparte del desbloqueo de FPS (solo al abrir el juego) */
-static int g_fg_idle60;            /* [unified] desbloqueo + pantalla a 60 Hz: los cuadros reales ya llegan al refresco; la frame gen se queda en reposo */
 static int g_payload_off = 0;   /* [unified] interruptor general (solo en la pagina web): 1 = el payload no hace nada */
 static int g_web_view = 0;       /* 1 mientras la pagina web arma sus filas (hay filas que el panel del juego no muestra) */
 static int g_unlock = 1, g_unlock_boot = 1;   /* [unified] unlock=1: 60 FPS reales + framegen a 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
@@ -446,7 +445,7 @@ static void menu_view(struct md_view *v) {
 /* aplica no jogo o que vale na hora */
 static void apply_live(pid_t pid) {
   /* menu aberto: frame gen em pausa (o quadro anterior nao e mexido -> o menu nao pisca); volta ao fechar */
-  int32_t fg = g_set.fg && !g_vg_hold && !g_fg_idle60; uint32_t c1 = COMBOS[g_set.c_menu].mask, c2 = COMBOS[g_set.c_fg].mask;
+  int32_t fg = g_set.fg && !g_vg_hold; uint32_t c1 = COMBOS[g_set.c_menu].mask, c2 = COMBOS[g_set.c_fg].mask;
   kernel_proc_copyin(pid, &fg, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, fg_on), 4);
   kernel_proc_copyin(pid, &c1, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, mask_c1), 4);
   kernel_proc_copyin(pid, &c2, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, mask_c2), 4);

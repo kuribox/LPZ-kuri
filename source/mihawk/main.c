@@ -1372,9 +1372,6 @@ int main(void) {
           if (vt0 >= 0 && s.vbl_count > vb0) {
             double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
-            { int idle = g_unlock_mode && g_ul_cap60 && hz > 20 && hz < 90;   /* [unified] a 60 Hz con desbloqueo: reales hasta 60 = refresco; la frame gen no genera */
-              if (idle != g_fg_idle60) { g_fg_idle60 = idle; apply_live(pid); fprintf(f, "t=%d tela %.0f Hz con desbloqueo: frame gen %s\n", t, hz, idle ? "en reposo (los cuadros reales ya llegan al refresco)" : "activa");
-                notify(idle ? "Kuri - LPZ: 60 Hz output: real 60 FPS, frame generation idle" : "Kuri - LPZ: 120 Hz output: frame generation active"); } }
             if (hz >= 110 && g_unlock_mode && g_ul_cap60 && !g_ul_hdmi_ours && !g_ul_div_done) {   /* [unified] 120 Hz negociado por VI-Patch: los divisores los pongo yo (idempotentes) */
               g_ul_div_done = 1; ul_dividers(pid, f); }
             if (hz > 90 && !g_unlock_mode && !hz120_warned) { hz120_warned = 1;
