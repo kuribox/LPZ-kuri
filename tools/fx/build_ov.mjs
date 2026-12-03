@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 // Compila source/mihawk/overlay2.comp (contador de FPS discreto con temperaturas) -> glslang (wasm) -> psbc (wasm de LPZ) -> source/mihawk/overlay2_k.h
 // Misma interfaz que el contador de LPZ (overlay_k.h): 1 imagen, 3 push constants, 6 SGPR de usuario. Uso: cd tools/fx && node build_ov.mjs
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { fileURLToPath } from 'url';

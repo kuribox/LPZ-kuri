@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Verifica la cueva de 120 Hz DESENSAMBLANDO de verdad: reubica la plantilla de unlock.h (misma formula que ul_f120_build) a varias
 direcciones y comprueba que los 4 accesos rip-relativos caen en UL_SYM_RVA (1) y UL_STATUS_RVA (3), y que ningun salto sale de la cueva."""
 import re, struct, subprocess, os, sys

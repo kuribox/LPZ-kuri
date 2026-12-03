@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 #version 450
 // Kuri - LPZ: filtro de imagen (nitidez + color), independiente del generador de cuadros.
 // Se aplica en el cuadro REAL del juego (3840x2160, buffer de pantalla) al principio de la lista de la GPU, antes de que el

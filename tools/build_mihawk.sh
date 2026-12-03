@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 # Compila blob + inyector mihawk en Windows (git-bash). Salidas en build/. Uso: tools/build_mihawk.sh [-DFLAG ...]
 ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
 SDK="${PS5_PAYLOAD_SDK:-F:/project/ps5-payload-sdk}"

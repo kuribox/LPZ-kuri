@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 # Build completo y verificado: gate de conflictos -> boot3 -> mihawk -> lanzador (un solo ELF). Salida: build/Kuri-LPZ.elf
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"

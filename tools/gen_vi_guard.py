@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Genera source/shared/vi_guard_gen.h desde las fuentes de VI-Patch: nombre y valor por defecto de cada opcion, y si es
 incompatible con LPZ ('hard'). Con el codigo de LPZ en el .eh_frame ya no hay opciones que choquen por memoria; solo
 queda 720p (la frame gen de LPZ solo admite 50/60 % de resolucion)."""

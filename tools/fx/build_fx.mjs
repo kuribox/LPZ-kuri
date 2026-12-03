@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 // Compila source/fx/fx.comp (3 variantes: PHASE 0, 1 y 2) -> SPIR-V (glslang wasm) -> codigo PS5 (psbc wasm de LPZ) -> source/mihawk/fx_k.h
 // Uso: cd tools/fx && npm i @webgpu/glslang && node build_fx.js     (el resultado, fx_k.h, esta commiteado: no hace falta en cada build)
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { fileURLToPath } from 'url';

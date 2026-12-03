@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Verifica la reubicacion de la rutina del 3er buffer (boot3) DESENSAMBLANDO de verdad (bytes -> objeto ELF -> llvm-objdump -d):
  1) con la direccion de cueva que sea, el jmp final cae en RegisterBuffers2 y la llamada del gancho cae en la cueva;
  2) la rutina no tiene ningun otro salto/call relativo hacia fuera de si misma (si lo tuviera dejaria de ser reubicable)."""

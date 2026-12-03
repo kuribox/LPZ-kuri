@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 # Escribe en docs/patches/ mi diferencia contra LPZ v1.3.1 (fe2793c), un .patch por archivo escrito a mano.
 # Aplicar uno sobre un LPZ nuevo: git apply --3way docs/patches/<archivo>.patch
 cd "$(dirname "$0")/.." || exit 1

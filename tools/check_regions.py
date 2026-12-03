@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Gate de conflictos: ninguna region propia (estado, GOT) puede tocar nada de VI-Patch, y VI-Patch no puede usar el
 .eh_frame del juego (donde vive nuestro codigo). Fuente de verdad = ref/VI-Patch/src. Se vuelve a ejecutar con cada release
 nueva (`tools/fetch_refs.sh` y luego este script). Sale con codigo 1 si hay solape. Todo en RVA del eboot (base 0x400000).

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 # Compila boot3 en Windows (git-bash). Uso: tools/build_boot3.sh [salida.elf] [-D...]
 ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
 SDK="${PS5_PAYLOAD_SDK:-F:/project/ps5-payload-sdk}"

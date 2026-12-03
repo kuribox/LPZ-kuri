@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Valida la pagina web (source/mihawk/web_page.html): sintaxis del JS (node --check) y, ademas, EJECUTA draw() con filas de ejemplo
 y ejecuta los onclick generados con act/go/sel de mentira (un identificador que solo existe al construir la cadena rompe el clic en silencio).
 Comprueba tambien que el boton Reload del aviso de error llame a act sobre la fila Reload."""

@@ -88,4 +88,4 @@ This project stands on other people's work. Please go and star their repositorie
 
 ## License
 
-GNU General Public License v3.0 or later, inherited from LPZ Framegen. See `LICENSE`. No warranty. This project is not affiliated with Rockstar Games, Sony or any of the authors above.
+Kuri - LPZ is free software, released under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), the same license as LPZ Framegen. The `LICENSE` file is the unmodified GPL text, and the files added by this fork carry an `SPDX-License-Identifier: GPL-3.0-or-later` header. No warranty. This project is not affiliated with Rockstar Games, Sony or any of the authors above.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 #version 450
 // Kuri - LPZ: contador de FPS discreto (reemplaza al de LPZ 0019). Misma interfaz (1 imagen, 3 push) y misma caja de 273 x 112 px
 // (esquina superior izquierda) que el original, asi que sirve en los pipes ya generados. Compilado con tools/fx/build_ov.mjs (psbc).

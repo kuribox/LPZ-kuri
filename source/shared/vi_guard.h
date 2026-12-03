@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 /* [unified] Guarda de coexistencia con VI-Patch. VI-Patch tiene prioridad en todo.
  * Lee /data/vi-patch/vipatch.txt (formato "Nombre =1") y decide sin depender del orden de carga:
  *  - vi_hard_conflict(): una opcion de VI-Patch activada pisa nuestra zona de codigo -> NO inyectar (no tocamos nada).

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Comprueba que los sitios que escriben a la vez LPZ-unified (source/shared/unlock.h) y VI-Patch llevan EXACTAMENTE los mismos
 bytes (entonces el solape es inocuo: da igual quien escriba primero) y lista los sitios que solo escribe uno de los dos."""
 import re, os, sys, struct

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Busca la ubicacion estatica de codigo propio que menos parches de VI-Patch pise (prioridad: 0 por defecto-ON).
 uso: plan_layout.py [tam_blob] [tam_cave3]"""
 import sys, os, re

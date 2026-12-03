@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 /* [unified] Cueva de codigo en el FINAL del .eh_frame del juego (RVA calculado en tiempo de ejecucion).
  *
  * Por que: las cuevas de .text (0x8F69300-0x8F6C000, ~11 KB) y el bss (0xE7C6000-0xE7C8000) son de VI-Patch: con todas sus

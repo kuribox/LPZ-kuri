@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Comprueba fx_k.h (kernels del filtro de imagen compilados con psbc): ABI y cargas de descriptores como espera el injector
 (lp_emit: user SGPR 0,1 = 0 y SGPR 2 = direccion de la tabla; tabla psbc de la pasada = imagen 32 B en +0x00, buffer UI 16 B en +0x20)."""
 import re, os, struct, sys

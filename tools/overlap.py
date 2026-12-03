@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
 """Extract (rva,len,orig,new) patch sites from each upstream and report overlaps against VI-Patch."""
 import re, sys, json, collections
 U = 'ref/'
