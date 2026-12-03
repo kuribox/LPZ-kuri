@@ -52,7 +52,6 @@ for (const page of [0, 1, 2, 3]) {
       calls.length = 0; asked = 0;
       new Function('act', 'go', 'sel', 'event', code)((...a) => calls.push(['act', ...a]), (...a) => calls.push(['go', ...a]), (...a) => calls.push(['sel', ...a]), {stopPropagation() {}});
       if (/act\(4,"x"\)/.test(code) && !(calls.length && calls[0][0] === 'act' && asked === 0)) { console.log('FALLO: el boton Reset pide confirmacion o no llama a act:', code, JSON.stringify(calls), asked); bad++; }
-      if (/act\(12,"x"\)/.test(code) && asked !== 1) { console.log('FALLO: Report a problem deberia pedir confirmacion:', code); bad++; }
     } catch (e) { console.log('FALLO al ejecutar onclick:', code, String(e)); bad++; }
   }
   console.log('pagina', page, ':', hs.length, 'onclick ejecutados');

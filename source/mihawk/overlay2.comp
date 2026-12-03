@@ -1,0 +1,109 @@
+#version 450
+// Kuri - LPZ: contador de FPS discreto (reemplaza al de LPZ 0019). Misma interfaz (1 imagen, 3 push) y misma caja de 273 x 112 px
+// (esquina superior izquierda) que el original, asi que sirve en los pipes ya generados. Compilado con tools/fx/build_ov.mjs (psbc).
+//   fila 1 (pequena):  "60 FPS  GAME 35"   FPS en pantalla (con la frame gen) y FPS reales del juego
+//   fila 2 (mas pequena): "CPU 62  SOC 55"  temperatura en C (CPU y sensor del SoC, que es lo mas cercano a la GPU que expone la PS5)
+// push: real10, tela10, on:  bit 0 = dibuja, bit 1 = HDR (colores mas bajos), bits 8..15 = CPU C, bits 16..23 = SoC C (0 = no disponible)
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, rgba8) uniform image2D target;
+layout(push_constant) uniform Params {
+	uint real10;
+	uint tela10;
+	uint on;
+} pc;
+
+const ivec2 ORG = ivec2(48, 48);
+const float RAD = 9.0;
+const vec3 C_PANEL = vec3(0.050, 0.047, 0.043);
+const vec3 C_WHITE = vec3(0.86, 0.87, 0.89);
+const vec3 C_ACC = vec3(0.98, 0.52, 0.14);
+const vec3 C_DIM = vec3(0.52, 0.54, 0.58);
+
+float sdBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+float arc(vec2 p, vec2 c, float r, float a0, float a1) {
+	vec2 d = p - c; float a = atan(d.y, d.x);
+	float m = mod(a - a0, 6.2831853), span = mod(a1 - a0, 6.2831853);
+	if (m <= span) return abs(length(d) - r);
+	return min(length(p - (c + r * vec2(cos(a0), sin(a0)))), length(p - (c + r * vec2(cos(a1), sin(a1)))));
+}
+const float PI = 3.1415927;
+// glifos en caja 0.6 x 1.0 (y hacia abajo): 0-9 digitos, 10 F, 11 P, 12 S, 13 G, 14 A, 15 M, 16 E, 17 C, 18 U, 19 grado, 20 guion
+float glyph(int ch, vec2 p) {
+	float d = 1e3;
+	switch (ch) {
+	case 0: d = abs(sdBox(p - vec2(0.3, 0.5), vec2(0.3, 0.5), 0.28)); break;
+	case 1: d = min(seg(p, vec2(0.34, 0.0), vec2(0.34, 1.0)), seg(p, vec2(0.34, 0.0), vec2(0.1, 0.2))); break;
+	case 2: d = min(min(arc(p, vec2(0.3, 0.28), 0.28, PI, 0.6), seg(p, vec2(0.52, 0.45), vec2(0.0, 1.0))), seg(p, vec2(0.0, 1.0), vec2(0.6, 1.0))); break;
+	case 3: d = min(arc(p, vec2(0.3, 0.26), 0.26, PI * 1.05, PI * 0.5), arc(p, vec2(0.3, 0.75), 0.25, PI * 1.5, PI * 0.95)); break;
+	case 4: d = min(min(seg(p, vec2(0.46, 0.0), vec2(0.46, 1.0)), seg(p, vec2(0.46, 0.0), vec2(0.0, 0.7))), seg(p, vec2(0.0, 0.7), vec2(0.6, 0.7))); break;
+	case 5: d = min(min(seg(p, vec2(0.56, 0.0), vec2(0.06, 0.0)), seg(p, vec2(0.06, 0.0), vec2(0.03, 0.45))), arc(p, vec2(0.3, 0.68), 0.3, PI * 1.2, PI * 0.85)); break;
+	case 6: d = min(abs(length(p - vec2(0.3, 0.7)) - 0.3), arc(p, vec2(0.7, 0.7), 0.7, PI, PI * 1.4)); break;
+	case 7: d = min(seg(p, vec2(0.0, 0.0), vec2(0.6, 0.0)), seg(p, vec2(0.6, 0.0), vec2(0.18, 1.0))); break;
+	case 8: d = min(abs(length(p - vec2(0.3, 0.24)) - 0.23), abs(length(p - vec2(0.3, 0.73)) - 0.27)); break;
+	case 9: d = min(abs(length(p - vec2(0.3, 0.3)) - 0.3), arc(p, vec2(-0.1, 0.3), 0.7, 0.0, PI * 0.4)); break;
+	case 10: d = min(min(seg(p, vec2(0.04, 0.0), vec2(0.04, 1.0)), seg(p, vec2(0.04, 0.0), vec2(0.56, 0.0))), seg(p, vec2(0.04, 0.48), vec2(0.46, 0.48))); break;
+	case 11: d = min(min(seg(p, vec2(0.04, 0.0), vec2(0.04, 1.0)), seg(p, vec2(0.04, 0.0), vec2(0.3, 0.0))), min(seg(p, vec2(0.04, 0.54), vec2(0.3, 0.54)), arc(p, vec2(0.3, 0.27), 0.27, PI * 1.5, PI * 0.5))); break;
+	case 12: d = min(min(arc(p, vec2(0.3, 0.26), 0.26, PI * 0.83, PI * 1.83), seg(p, vec2(0.075, 0.39), vec2(0.525, 0.61))), arc(p, vec2(0.3, 0.74), 0.26, PI * 1.83, PI * 0.83)); break;
+	case 13: d = abs(sdBox(p - vec2(0.3, 0.5), vec2(0.3, 0.5), 0.28)); if (p.x > 0.4 && p.y > 0.14 && p.y < 0.55) d = 1e3;
+		d = min(d, min(seg(p, vec2(0.34, 0.56), vec2(0.6, 0.56)), seg(p, vec2(0.6, 0.56), vec2(0.6, 0.78)))); break;
+	case 14: d = min(min(seg(p, vec2(0.0, 1.0), vec2(0.3, 0.0)), seg(p, vec2(0.3, 0.0), vec2(0.6, 1.0))), seg(p, vec2(0.11, 0.66), vec2(0.49, 0.66))); break;
+	case 15: d = min(min(seg(p, vec2(0.0, 1.0), vec2(0.0, 0.0)), seg(p, vec2(0.0, 0.0), vec2(0.3, 0.62))), min(seg(p, vec2(0.3, 0.62), vec2(0.6, 0.0)), seg(p, vec2(0.6, 0.0), vec2(0.6, 1.0)))); break;
+	case 16: d = min(min(seg(p, vec2(0.04, 0.0), vec2(0.04, 1.0)), seg(p, vec2(0.04, 0.0), vec2(0.54, 0.0))), min(seg(p, vec2(0.04, 0.5), vec2(0.46, 0.5)), seg(p, vec2(0.04, 1.0), vec2(0.54, 1.0)))); break;
+	case 17: d = abs(sdBox(p - vec2(0.3, 0.5), vec2(0.3, 0.5), 0.28)); if (p.x > 0.36 && p.y > 0.26 && p.y < 0.74) d = 1e3; break;
+	case 18: d = min(min(seg(p, vec2(0.04, 0.0), vec2(0.04, 0.72)), seg(p, vec2(0.56, 0.0), vec2(0.56, 0.72))), arc(p, vec2(0.3, 0.72), 0.26, 0.0, PI)); break;
+	case 19: d = abs(length(p - vec2(0.3, 0.17)) - 0.15); break;
+	case 20: d = seg(p, vec2(0.08, 0.55), vec2(0.52, 0.55)); break;
+	default: break;
+	}
+	return d;
+}
+int ndig(uint v) { return v >= 100u ? 3 : v >= 10u ? 2 : 1; }
+int dig(uint v, int nd, int i) { uint pw = nd - i == 3 ? 100u : nd - i == 2 ? 10u : 1u; return int((v / pw) % 10u); }
+// celda i (0..2) de un numero alineado a la derecha en 3 celdas; v = 0 en temperaturas = no disponible ("--")
+int num3(uint v, int i, bool dash) {
+	if (dash && v == 0u) return i >= 1 ? 20 : -1;
+	int nd = ndig(v), j = i - (3 - nd);
+	return j >= 0 ? dig(v, nd, j) : -1;
+}
+
+void main() {
+	if ((pc.on & 1u) == 0u) return;
+	ivec2 qi = ivec2(gl_GlobalInvocationID.xy);
+	uint cpu = (pc.on >> 8) & 255u, soc = (pc.on >> 16) & 255u;
+	bool tmp = (cpu | soc) != 0u;
+	vec2 PANEL = vec2(248.0, tmp ? 58.0 : 34.0);
+	if (qi.x >= int(PANEL.x) + 2 || qi.y >= int(PANEL.y) + 2) return;
+	vec2 q = vec2(qi) + 0.5;
+	float pd = sdBox(q - PANEL * 0.5, PANEL * 0.5, RAD);
+	float pa = clamp(0.5 - pd, 0.0, 1.0);
+	if (pa <= 0.0) return;
+	ivec2 p = ORG + qi;
+	vec3 bg = imageLoad(target, p).rgb;
+	float hdr = (pc.on & 2u) != 0u ? 0.58 : 1.0;
+	vec3 c = mix(bg, C_PANEL * hdr, pa);   // opaco: en el cuadro generado no se ve lo que la frame gen hizo con los numeros de debajo
+	uint fg = min((pc.tela10 + 5u) / 10u, 999u), gm = min((pc.real10 + 5u) / 10u, 999u);
+	bool r0 = q.y < 31.0;
+	float h = r0 ? 17.0 : 13.0, adv = r0 ? 0.76 : 0.8;
+	vec2 l = (q - vec2(14.0, r0 ? 8.0 : 33.0)) / h;
+	int i = int(floor(l.x / adv));
+	int ch = -1; vec3 col = C_DIM;
+	if (r0) {
+		if (i >= 0 && i < 3) { ch = num3(fg, i, false); col = C_WHITE; }
+		else if (i >= 4 && i <= 6) { ch = 6 + i; col = C_ACC; }            // F P S = 10, 11, 12
+		else if (i >= 9 && i <= 12) { ch = 4 + i; }                          // G A M E = 13..16
+		else if (i >= 14 && i < 17) { ch = num3(gm, i - 14, false); col = C_WHITE * 0.8; }
+	} else if (tmp) {
+		if (i == 0) ch = 17; else if (i == 1) ch = 11; else if (i == 2) ch = 18;             // C P U
+		else if (i >= 4 && i <= 6) ch = num3(cpu, i - 4, true);
+		else if (i == 7) ch = cpu != 0u ? 19 : -1;
+		else if (i == 9) ch = 12; else if (i == 10) ch = 0; else if (i == 11) ch = 17;       // S O C
+		else if (i >= 13 && i <= 15) ch = num3(soc, i - 13, true);
+		else if (i == 16) ch = soc != 0u ? 19 : -1;
+	}
+	if (ch >= 0 && l.y > -0.2 && l.y < 1.2) {
+		float d = glyph(ch, vec2(l.x - float(i) * adv - (adv - 0.6) * 0.5, l.y)) * h;
+		c = mix(c, col * hdr, clamp(h * 0.08 - d + 0.5, 0.0, 1.0));
+	}
+	imageStore(target, p, vec4(c, 1.0));
+}

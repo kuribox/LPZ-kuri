@@ -189,9 +189,9 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
              * Cada cuadro real gasta 1; los generados rellenan el resto hasta llenar los Hz (35 reales -> 25 generados -> 60; 45 -> 15; >=60 ninguno) */
             int64_t tp = (int64_t)s->u60_tpf, dt = (int64_t)(now - before);
             int64_t acc = dt > 6 * tp ? 0 : s->u60_acc + dt - tp;           /* pausa/carga: reinicia */
-            if (acc > 2 * tp) acc = 2 * tp;
-            if (acc < 0) acc = 0;
-            if (acc >= tp && (int32_t)pend < 3) { acc -= tp; } else skipgen = 1;
+            if (acc > 3 * tp) acc = 3 * tp;                                   /* el credito de un cuadro lento se reparte en los siguientes */
+            if (acc < -tp) acc = -tp;                                         /* y la deuda de uno rapido tambien (menos oscilacion al medir) */
+            if (acc >= tp && (int32_t)pend < 4) { acc -= tp; } else skipgen = 1;
             s->u60_acc = acc; late = 0;
           } else if (lim > 0 && s->fn_usleep && s->rate_mode) {
             /* (0019) piso: o jogo nao passa para a tela antes de min_ticks (28 ms) depois da liberacao anterior -> nunca

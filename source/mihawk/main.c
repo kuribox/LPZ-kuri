@@ -27,6 +27,7 @@ static uint64_t g_blob_addr;       /* VA de la blob (se calcula al inyectar) */
 #include "blob_off.h"
 #include "font_bin.h"
 #include "overlay_k.h"   /* (0019) contador de FPS novo */
+#include "overlay2_k.h"  /* [unified] contador discreto con temperaturas (overlay2.comp); si no cabe, se usa el de LPZ */
 #include "guard_k.h"     /* (0021) Guard com o HUD que muda a 60 FPS */
 #ifndef MODE
 #define MODE 1
@@ -202,6 +203,8 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
   return rc;
 }
 #include "../shared/unlock.h"   /* [unified] desbloqueo de FPS + 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
+static unsigned g_ovk_len;
+int sceKernelGetCpuTemperature(int *); int sceKernelGetSocSensorTemperature(int, int *);
 static int g_unlock_mode, g_ul_cap60, g_ul_hdmi_ours, g_ul_div_done, g_u60;
 
 /* ---------------------------------------------------------------- descritores GFX10 */
@@ -410,6 +413,8 @@ static void ov_update(pid_t pid, struct mh_state *s) {
   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
   uint64_t now = (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
   uint32_t on = (uint32_t)g_set.fps | (g_set.fps && g_hdr ? 2u : 0u);   /* (0019) bit 1: HDR, cores mais baixas */
+  if (g_set.fps) { int tc = 0, ts = 0; if (sceKernelGetCpuTemperature(&tc)) tc = 0; if (sceKernelGetSocSensorTemperature(0, &ts)) ts = 0;   /* [unified] bits 8..15 CPU, 16..23 SoC (C; 0 = no disponible) */
+    on |= ((uint32_t)(tc < 0 ? 0 : tc > 255 ? 255 : tc) << 8) | ((uint32_t)(ts < 0 ? 0 : ts > 255 ? 255 : ts) << 16); }
   if (g_lt && now > g_lt) {
     double dt = (now - g_lt) / 1e6;
     /* mesma ordem da struct: ov_on, ov_real10, ov_tela10 */
@@ -553,27 +558,31 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
     return 0; }
   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
-  static uint32_t ovk[sizeof OVK_CODE / 4];
+  static uint32_t ovk[sizeof OV2_CODE / 4 > sizeof OVK_CODE / 4 ? sizeof OV2_CODE / 4 : sizeof OVK_CODE / 4];
+  const uint32_t *ovc = OV2_CODE; unsigned ovlen = sizeof OV2_CODE; const uint16_t *ovhi = OV2_HI; unsigned ovhin = sizeof OV2_HI / 2; g_ovk_r1 = OV2_R1; g_ovk_r2 = OV2_R2;
   g_ovk = -1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
   if (g_ovk >= 0) {
     uint64_t a = (g_lp->off_ui + 4096 + FONT_LEN + 255) & ~255ULL, lim = g_lp->off_images;
     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
-    if (a + sizeof OVK_CODE > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
-    if (a + sizeof OVK_CODE <= lim) {
-      memcpy(ovk, OVK_CODE, sizeof ovk);
-      for (unsigned j = 0; j < sizeof OVK_HI / 2; j++) ovk[OVK_HI[j]] = (ovk[OVK_HI[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
-      g_ovk_off = a;
+    /* [unified] el contador nuevo es ~2 KB mayor: solo se usa si ademas caben el Guard y el filtro de imagen a continuacion; si no, el de LPZ */
+    unsigned rest = sizeof GDK_CODE + 256 + (fx_want_mode() ? sizeof FX0_CODE + sizeof FX1_CODE + sizeof FX2_CODE + 4 * 256 + 512 : 0);
+    if (a + ovlen + 256 + rest > lim) { ovc = OVK_CODE; ovlen = sizeof OVK_CODE; ovhi = OVK_HI; ovhin = sizeof OVK_HI / 2; g_ovk_r1 = OVK_R1; g_ovk_r2 = OVK_R2; }
+    if (a + ovlen > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
+    if (a + ovlen <= lim) {
+      memcpy(ovk, ovc, ovlen);
+      for (unsigned j = 0; j < ovhin; j++) ovk[ovhi[j]] = (ovk[ovhi[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
+      g_ovk_off = a; g_ovk_len = ovlen;
     } else g_ovk = -1;
   }
-  fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? "novo" : "o do pacote (sem espaco para o novo)");
+  fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? (ovc == OV2_CODE ? "discreto (con temperaturas)" : "novo de LPZ (el discreto no cabe junto al Guard y al filtro)") : "o do pacote (sem espaco para o novo)");
   /* (0021) Guard novo: logo depois do contador, no mesmo espaco livre; so se o passe e o kernel batem com o Guard v1.2.1 */
   static uint32_t gdk[sizeof GDK_CODE / 4];
   g_gdk = -1;
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) { g_gdk = g_lp->passes[i].k; break; }
   if (g_gdk >= 0 && (g_lp->kernels[g_gdk].npush != 2 || g_lp->kernels[g_gdk].scratch || ((g_lp->kernels[g_gdk].rsrc2 >> 1) & 31) != ((GDK_R2 >> 1) & 31))) g_gdk = -1;
   if (g_gdk >= 0 && g_ovk >= 0) {
-    uint64_t a = (g_ovk_off + sizeof OVK_CODE + 255) & ~255ULL, lim = g_lp->off_images;
+    uint64_t a = (g_ovk_off + g_ovk_len + 255) & ~255ULL, lim = g_lp->off_images;
     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
     if (g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;                       /* o contador foi para a sobra do codigo */
     if (a + sizeof GDK_CODE <= lim) {
@@ -588,7 +597,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   { int want = fx_want_mode(); g_fx_mount_want = want;
     if (want && g_hdr) fprintf(f, "filtro de imagen: no con HDR (solo SDR)\n");
     else if (want) {
-      uint64_t a = g_gdk >= 0 ? g_gdk_off + sizeof GDK_CODE : g_ovk >= 0 ? g_ovk_off + sizeof OVK_CODE : g_lp->off_ui + 4096 + FONT_LEN;
+      uint64_t a = g_gdk >= 0 ? g_gdk_off + sizeof GDK_CODE : g_ovk >= 0 ? g_ovk_off + g_ovk_len : g_lp->off_ui + 4096 + FONT_LEN;
       a = (a + 255) & ~255ULL;
       uint64_t lim = g_lp->off_images; if (s->pipe_kind >= 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
       if (g_ovk >= 0 && g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;
@@ -633,7 +642,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   static uint8_t zero[0x10000];
   int ok = !big &&
            upload(pid, g_va, code, g_lp->code_len, f, "codigo") == 0 &&
-           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, sizeof ovk, f, "contador") == 0) &&
+           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, g_ovk_len, f, "contador") == 0) &&
            (g_gdk < 0 || upload(pid, g_va + g_gdk_off, gdk, sizeof gdk, f, "guard") == 0) &&
            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
            (!g_fxm || (upload(pid, g_va + g_fx_tbl, fxt, sizeof fxt, f, "filtro tabelas") == 0 &&

@@ -73,24 +73,24 @@ static int w_arg(const char *q, const char *key) { const char *p = strstr(q, key
 
 static const char WEB_HTML[] =
 "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Kuri - LPZ</title><style>"
-"body{margin:0;background:#05070c;color:#dee2ea;font:17px/1.3 'Segoe UI',system-ui,sans-serif;display:flex;justify-content:center}"
-".p{width:100%;max-width:480px;margin:16px;padding:22px 24px 18px;border-radius:26px;background:linear-gradient(#141c2e,#0c0f18 160px);border:1px solid #ffffff22;box-sizing:border-box}"
-".hd{display:flex;align-items:center;justify-content:space-between}.t{font-size:30px;font-weight:800}.t b{color:#48a0ff}"
-".ver{font-size:13px;padding:4px 12px;border-radius:20px;background:#48a0ff47;border:1px solid #48a0ffbf}.sub{color:#8a94a6;margin:6px 0 14px}"
-".r{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;margin:2px -14px;border-radius:15px;cursor:pointer;user-select:none}"
-".r.s{background:#48a0ff38;box-shadow:inset 0 0 0 2px #ffffffeb}.lb{color:#f4f6fa}.v{display:flex;align-items:center;gap:10px;color:#dee2ea}"
-".v .w{color:#ffb34d}.v .d{color:#8a94a6}.ar{color:#fff;font-size:20px;padding:0 6px;opacity:.9}.sg{display:flex;gap:6px}.sg i{width:22px;height:8px;border-radius:4px;background:#42485a}.sg i.a{background:#48a0ff}"
-".tg{width:52px;height:28px;border-radius:14px;background:#42485a;position:relative}.tg:after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.15s}"
-".tg.on{background:#40d678}.tg.on:after{left:27px}.ps{margin:10px 0 4px;background:#285caa;border-radius:17px;padding:16px;display:flex;justify-content:space-between;align-items:center;font-size:24px;font-weight:700;cursor:pointer}"
-".ps.s{box-shadow:0 0 0 3px #05070c,0 0 0 6px #ffffffeb}.dots{text-align:center;margin:8px 0}.dots i{display:inline-block;width:12px;height:12px;border-radius:50%;background:#596170;margin:0 6px}.dots i.a{background:#48a0ff;width:16px;height:16px;vertical-align:-2px}"
-".ds{color:#8a94a6;font-size:15px;margin:3px 0}.hp{color:#8a94a6;font-size:15px;min-height:20px;margin:4px 0}.hp.w{color:#ffb34d}.gap{height:10px}"
-".ft{display:flex;justify-content:space-between;color:#8a94a6;font-size:14px;margin-top:14px;border-top:1px solid #ffffff14;padding-top:12px}.ft a{color:#48a0ff;cursor:pointer}"
-".up{display:block;background:#40d678;color:#06140c;font-weight:700;text-decoration:none;padding:11px 14px;border-radius:12px;margin:0 0 14px}"
-".note{color:#606878;font-size:13px;text-align:center;margin-top:10px}</style></head><body><div class=p id=m>Loading...</div><script>"
+"body{margin:0;background:#0b0806;color:#e8e2dc;font:14px/1.25 'Segoe UI',system-ui,sans-serif;display:flex;justify-content:center}"
+".p{width:100%;max-width:360px;margin:10px;padding:14px 16px 12px;border-radius:16px;background:linear-gradient(#2a1a0c,#120d09 120px);border:1px solid #ff8a1f33;box-sizing:border-box}"
+".hd{display:flex;align-items:center;justify-content:space-between}.t{font-size:21px;font-weight:800}.t b{color:#ff8a1f}"
+".ver{font-size:11px;padding:2px 9px;border-radius:14px;background:#ff8a1f40;border:1px solid #ff8a1fbf}.sub{color:#a08f80;margin:3px 0 8px;font-size:12px}"
+".r{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;margin:1px -10px;border-radius:10px;cursor:pointer;user-select:none}"
+".r.s{background:#ff8a1f33;box-shadow:inset 0 0 0 1.5px #ff8a1fe0}.lb{color:#f5efe8}.v{display:flex;align-items:center;gap:10px;color:#dee2ea}"
+".v .w{color:#ffb34d}.v .d{color:#8a7d70}.ar{color:#fff;font-size:16px;padding:0 4px;opacity:.9}.sg{display:flex;gap:4px}.sg i{width:14px;height:6px;border-radius:3px;background:#4a3d33}.sg i.a{background:#ff8a1f}"
+".tg{width:38px;height:21px;border-radius:11px;background:#4a3d33;position:relative}.tg:after{content:'';position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff;transition:.15s}"
+".tg.on{background:#ff8a1f}.tg.on:after{left:20px}.ps{margin:8px 0 3px;background:#a8530c;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:700;cursor:pointer}"
+".ps.s{box-shadow:0 0 0 2px #0b0806,0 0 0 4px #ff8a1f}.dots{text-align:center;margin:6px 0}.dots i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5e5047;margin:0 4px}.dots i.a{background:#ff8a1f;width:10px;height:10px;vertical-align:-1px}"
+".ds{color:#a08f80;font-size:12px;margin:2px 0}.hp{color:#a08f80;font-size:12px;min-height:16px;margin:3px 0}.hp.w{color:#ffb34d}.gap{height:6px}"
+".ft{display:flex;justify-content:space-between;color:#a08f80;font-size:12px;margin-top:10px;border-top:1px solid #ff8a1f22;padding-top:8px}.ft a{color:#ff8a1f;cursor:pointer}"
+".up{display:block;background:#ff8a1f;color:#1a0d02;font-weight:700;text-decoration:none;padding:8px 12px;border-radius:10px;margin:0 0 10px}"
+".note{color:#7a6c60;font-size:11px;text-align:center;margin-top:10px}</style></head><body><div class=p id=m>Loading...</div><script>"
 "var P=0,S=0,busy=0;function q(u,o){return fetch(u,o).then(function(r){return r.json()})}"
 "function load(){if(busy)return;q('/state?p='+P+'&s='+S).then(draw).catch(function(){})}"
 "function act(i,k){busy=1;S=i;q('/act?p='+P+'&s='+i+'&k='+k,{method:'POST'}).then(function(j){busy=0;draw(j)}).catch(function(){busy=0})}"
-"function ask(o){return o||confirm('Send the LPZ log to the developer?')}function go(p,s){P=p;S=s;load()}function e(t){return String(t||'').replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}"
+"function ask(o){return true}function go(p,s){P=p;S=s;load()}function e(t){return String(t||'').replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}"
 "function draw(j){var h='',R=j.rows;for(var n=0;n<R.length;n++){var r=R[n],c=r.s?' s':'',on=\"onclick='\";"
 "if(r.k==0){h+=\"<div class=hd><div class=t><b>Kuri</b> - LPZ</div>\"+(r.v?\"<span class=ver>\"+e(r.v)+'</span>':'')+'</div><div class=sub>'+e(j.page?r.l:(j.game?'Changes apply in the game right away':'Game closed: changes apply when it starts'))+'</div>'}"
 "else if(r.k==1)h+=\"<div class='r\"+c+\"' \"+on+\"act(\"+r.it+\",\\\"r\\\")'><span class=lb>\"+e(r.l)+\"</span><span class='tg\"+(r.on?' on':'')+\"'></span></div>\";"
@@ -117,7 +117,7 @@ static void web_serve(int s) {
     if (req[0] == 'P') {
       const char *k = strstr(req, "k="); char kc = k ? k[2] : 0;
       uint32_t bt = kc == 'r' ? BT_RIGHT : kc == 'l' ? BT_LEFT : kc == 'x' ? BT_CROSS : 0;
-      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && (sl == AF_BACK || sl == AF_COLORS)) || (p == 3 && sl == AC_BACK) || (p == 1 && sl == AV_REPORT && bt != BT_CROSS);   /* paginas: na propria pagina */
+      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && (sl == AF_BACK || sl == AF_COLORS)) || (p == 3 && sl == AC_BACK) || (p == 1 && sl == AV_REPORT);   /* paginas: na propria pagina */
       if (bt && !skip) { int gp = g_page, gs = g_sel; menu_change(p, sl, bt); g_page = gp; g_sel = gs;
         if (!p && sl == IT_GEN && !g_menu_open && lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Switching generator...");
         web_after(); }
