@@ -1,8 +1,19 @@
 diff --git a/source/auto/main.c b/source/auto/main.c
-index 52f2ee4..4f7fca1 100644
+index 52f2ee4..dcbb105 100644
 --- a/source/auto/main.c
 +++ b/source/auto/main.c
-@@ -27,8 +27,11 @@ static void notify(const char *msg) {
+@@ -19,16 +19,22 @@
+ typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
+ int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
+ int sceNotificationSend(int userId, bool isLogged, const char *payload);
++#include "../shared/notify_cfg.h"
+ static void notify(const char *msg) {
+   char buf[512];
++  klog_printf("[Kuri-LPZ] %s\n", msg);   /* [unified] aviso -> klog; el emergente solo con notify=1 */
++  if (!kuri_popups()) return;
+   snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
+   sceNotificationSend(0xFE, true, buf);
+ }
  static pid_t find_game(void) {
    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0}; size_t sz = 0; pid_t found = -1;
    if (sysctl(mib, 4, NULL, &sz, NULL, 0)) return -1;
@@ -16,7 +27,7 @@ index 52f2ee4..4f7fca1 100644
      app_info_t ai; memset(&ai, 0, sizeof ai);
      if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && !strcmp(ki->ki_comm, "eboot.bin") && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
    free(buf); return found;
-@@ -93,11 +96,12 @@ static int unlocker_running(void) {
+@@ -93,11 +99,12 @@ static int unlocker_running(void) {
  #include "../mihawk/state.h"
  #include "../mihawk/menu_logic.h"   /* o mesmo menu do jogo, para a pagina */
  #define WEB_IN_GAME 0
@@ -30,7 +41,7 @@ index 52f2ee4..4f7fca1 100644
  #endif   /* (v1.2.1) aviso de versao nova (so avisa) */
  static void web_before(void) {
    settings_load(); g_has_lsfg = access("/data/lpz/lossless.pack", R_OK) == 0;
-@@ -133,7 +137,11 @@ static long boot_time(void) {
+@@ -133,7 +140,11 @@ static long boot_time(void) {
    int mib[2] = {CTL_KERN, KERN_BOOTTIME}; struct timeval tv; size_t sz = sizeof tv;
    return sysctl(mib, 2, &tv, &sz, NULL, 0) ? 0 : (long)tv.tv_sec;
  }
@@ -42,7 +53,7 @@ index 52f2ee4..4f7fca1 100644
    static long last; long now = (long)time(NULL); if (last && now - last < 5) return; last = now;
    FILE *pf = fopen("/data/lpz/auto.pid", "w"); if (pf) { fprintf(pf, "%d %ld %ld\n", getpid(), boot_time(), now); fclose(pf); }
  }
-@@ -153,7 +161,15 @@ static void idle(int secs) {   /* espera atendendo a pagina */
+@@ -153,7 +164,15 @@ static void idle(int secs) {   /* espera atendendo a pagina */
  int main(void) {
    mkdir("/data/lpz", 0777);
    /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
@@ -59,7 +70,7 @@ index 52f2ee4..4f7fca1 100644
    remove("/data/lpz/auto_prev.txt"); rename("/data/lpz/auto.txt", "/data/lpz/auto_prev.txt");   /* (0010) guarda o anterior */
    g_log = fopen("/data/lpz/auto.txt", "w");
    logf2("lpz framegen auto: residente");
-@@ -162,17 +178,17 @@ int main(void) {
+@@ -162,17 +181,17 @@ int main(void) {
    logf2("passo 2: procurando outro unlocker");
    /* o que a frame gen precisa do jogo FPS Unlocker agora vem no proprio LPZ (boot3). Se ele estiver rodando junto,
     * ele pode destravar o FPS (o padrao dele e fps=60) e brigar com as mesmas correcoes: avisa. */
@@ -80,7 +91,7 @@ index 52f2ee4..4f7fca1 100644
  #endif
    logf2("passo 7: entrando no ciclo do jogo");
    remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
-@@ -182,9 +198,10 @@ int main(void) {
+@@ -182,9 +201,10 @@ int main(void) {
      while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
      if (ciclo > 1) {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem
                          * notificacao nesse meio: so depois de 10 s seguidos sem o jogo o boot3 volta a esperar, calado */
@@ -92,7 +103,7 @@ index 52f2ee4..4f7fca1 100644
      int r = launch(elf_boot3, elf_boot3_end);
      snprintf(line, sizeof line, "ciclo %d: boot3 disparado rc=%d", ciclo, r); logf2(line);
      if (r) { idle(10); continue; }
-@@ -197,11 +214,12 @@ int main(void) {
+@@ -197,11 +217,12 @@ int main(void) {
          if (time(NULL) - t0 >= 601) { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);   /* (0035) sem notificacao */
            r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
            snprintf(line, sizeof line, "ciclo %d: 10 min sem o jogo, boot3 disparado de novo rc=%d", ciclo, r); logf2(line); } } }
@@ -108,7 +119,7 @@ index 52f2ee4..4f7fca1 100644
        if (t >= 3 && t < 30) kill(pid, SIGCONT);
        uint32_t st = third_buffer_state(pid);
        if (st == 2) { ok = 1; break; }
-@@ -209,23 +227,31 @@ int main(void) {
+@@ -209,23 +230,31 @@ int main(void) {
        idle(1);
      }
      snprintf(line, sizeof line, "ciclo %d: jogo pid=%d 3o buffer=%d hdr=%d", ciclo, pid, ok, hdr); logf2(line);

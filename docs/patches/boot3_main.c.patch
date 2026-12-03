@@ -1,8 +1,8 @@
 diff --git a/source/boot3/main.c b/source/boot3/main.c
-index b14f0b4..6eb28de 100644
+index b14f0b4..e597ce1 100644
 --- a/source/boot3/main.c
 +++ b/source/boot3/main.c
-@@ -24,6 +24,9 @@
+@@ -24,12 +24,18 @@
  #include "cave4.h"   /* versao Private: 3o e 4o buffer (quadro extra quando o jogo atrasa) */
  #else
  #include "cave.h"
@@ -12,7 +12,16 @@ index b14f0b4..6eb28de 100644
  #endif
  typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
  int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
-@@ -55,20 +58,12 @@ static pid_t find_game(void) {
+ int sceNotificationSend(int userId, bool isLogged, const char *payload);
++#include "../shared/notify_cfg.h"
+ static void notify(const char *msg) {
+   char buf[512];
++  klog_printf("[Kuri-LPZ] %s\n", msg);   /* [unified] aviso -> klog; el emergente solo con notify=1 */
++  if (!kuri_popups()) return;
+   snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
+   sceNotificationSend(0xFE, true, buf);
+ }
+@@ -55,20 +61,12 @@ static pid_t find_game(void) {
    if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
    for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; if (ki->ki_structsize <= 0) break; p += ki->ki_structsize;
      if (strcmp(ki->ki_comm, "eboot.bin")) continue;
@@ -35,7 +44,7 @@ index b14f0b4..6eb28de 100644
  static int read_hdr_opt(void) {   /* com o HDR do PS5 ligado, roda no modo HDR experimental; "hdr_mode=0" no config faz o LPZ ficar de fora */
    int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
    if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "hdr_mode=", 9)) v = atoi(l + 9); fclose(c); }
-@@ -102,6 +97,11 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
+@@ -102,6 +100,11 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
    kernel_mprotect(pid, pg, n, old);
    return rc;
  }
@@ -47,7 +56,7 @@ index b14f0b4..6eb28de 100644
  /* com o processo congelado: 1 = aplicado, 0 = ainda nao carregado (tentar de novo), <0 = desistir */
  static int try_patch(pid_t pid) {
    uint8_t cur[10]; uint64_t created = 0;
-@@ -121,7 +121,19 @@ static int try_patch(pid_t pid) {
+@@ -121,7 +124,19 @@ static int try_patch(pid_t pid) {
      if (kernel_proc_copyout(pid, CAVE_STATE, rec, sizeof rec)) return 0;
      for (size_t i = 0; i < sizeof rec; i++) used |= rec[i];
      if (used) { fprintf(g_log, "registro do 3o buffer (%#llx) em uso por outro patch: nada aplicado\n", (unsigned long long)CAVE_STATE);
@@ -68,7 +77,7 @@ index b14f0b4..6eb28de 100644
    const uint64_t POOL_STOCK = 0x185c00000ULL, POOL_NEW = POOL_STOCK - POOL_CUT;
    for (int i = 0; i < 10; i++) {
      uint64_t v = 0; kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8);
-@@ -144,31 +156,29 @@ static int try_patch(pid_t pid) {
+@@ -144,31 +159,29 @@ static int try_patch(pid_t pid) {
    uint32_t opts = read_hdr_opt() ? 1u : 0u;              /* bit 0: 3o buffer tambem em HDR */
    kernel_proc_copyin(pid, &opts, CAVE_STATE + 0x24, 4);
    fprintf(g_log, "HDR experimental: %s (hdr_mode no config)\n", opts ? "ligado" : "desligado");
@@ -113,7 +122,7 @@ index b14f0b4..6eb28de 100644
  #ifdef LPZ_SKIP_INTRO
  /* (0028, so na build de teste: -DLPZ_SKIP_INTRO) pula o video do logo da Rockstar na abertura. "Skip intro logos" do
   * VI-Patch (ZiZc3, github.com/ZiZc3/VI-Patch), mesmos bytes. Originais conferidos no eboot 01.002.001: 9 bytes livres
-@@ -186,18 +196,24 @@ static const struct fix_site MB_FIX[] = {
+@@ -186,18 +199,24 @@ static const struct fix_site MB_FIX[] = {
    {0x4067792u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur: mov al,[rax+0x528] -> xor al,al */
    {0x64bbf36u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur (2o) */
  };
@@ -148,7 +157,7 @@ index b14f0b4..6eb28de 100644
  /* resolucao interna: TAA2U::Update() vira "escala fixa" (18 bytes): mov eax,<escala>; mov [rdi+0x90],eax;
   * mov [rdi+0x94],eax; ret. A frame gen foi feita para 60% (2304x1296 numa saida 4K). */
  static struct fix_site g_res_fix = {0x62eadc0u, 18,
-@@ -205,7 +221,7 @@ static struct fix_site g_res_fix = {0x62eadc0u, 18,
+@@ -205,7 +224,7 @@ static struct fix_site g_res_fix = {0x62eadc0u, 18,
  static int read_res_pct(void) {   /* "res_pct=" no config do LPZ (menu: Render resolution); padrao 60 */
    int v = 60; FILE *c = fopen("/data/lpz/config.txt", "r");
    if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "res_pct=", 8)) v = atoi(l + 8); fclose(c); }
@@ -157,7 +166,7 @@ index b14f0b4..6eb28de 100644
  }
  static int read_native_gfx(void) {   /* (30/11) padrao: graficos como o jogo vem (muita gente ja usa outros patches).
     * "gfx_leve=1" no config do LPZ liga sombras e volumetricos mais leves. (A chave antiga graficos_nativos e ignorada.) */
-@@ -235,15 +251,16 @@ static void apply_fix_group(pid_t pid, const struct fix_site *s, int n, const ch
+@@ -235,15 +254,16 @@ static void apply_fix_group(pid_t pid, const struct fix_site *s, int n, const ch
    }
    fprintf(g_log, "%s: aplicada rc=%d\n", name, rc);
  }
@@ -176,7 +185,7 @@ index b14f0b4..6eb28de 100644
    else { remove("/data/lpz/boot3_quieto"); fprintf(g_log, "(de novo, sem notificacao)\n"); }
  #endif
    long start = ms_now(); pid_t pid = -1;
-@@ -254,6 +271,7 @@ int main(void) {
+@@ -254,6 +274,7 @@ int main(void) {
  #endif
    if (pid <= 0) { fprintf(g_log, "o jogo nao abriu em 10 min (o launcher dispara de novo)\n"); fclose(g_log); return 1; }   /* (0003) sem aviso: nao e erro */
    fprintf(g_log, "pid=%d achado em %ld ms\n", pid, ms_now() - start);
@@ -184,7 +193,7 @@ index b14f0b4..6eb28de 100644
    int r = 0, tries = 0;
    for (; tries < 5000; tries++) {                       /* ate ~5 s de tentativas */
      if (game_leaving(pid)) { r = 0; break; }          /* (0008) o jogo fechou no meio */
-@@ -264,23 +282,32 @@ int main(void) {
+@@ -264,23 +285,32 @@ int main(void) {
      usleep(1000);
    }
    fprintf(g_log, "resultado=%d tentativas=%d\n", r, tries);

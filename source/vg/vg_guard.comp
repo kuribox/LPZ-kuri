@@ -275,31 +275,35 @@ void main() {
 	p_ok = p_ok && pin && hudat(po) < 0.02;
 	if (!(c_ok || p_ok)) return;                                // nao da para conferir: fica o do gerador (ja esta no buffer)
 	vec3 G = imageLoad(outi, o).rgb;                            // o pixel que o gerador fez
-	const float TOL = 0.045;
-	// caixa de cores (min/max) na vizinhanca 3x3 do lugar certo no atual; se o pixel existe ali, esta certo (saida cedo)
+	// [unified] Antes: si el pixel del gerador quedaba fuera de TODAS las cajas (+- 0.045) se cambiaba POR COMPLETO por una muestra suelta del
+	// real. En texturas de mucho detalle (sangre sobre el suelo, grava) eso cambia unos pixeles si y sus vecinos no: la muestra real es
+	// nitida y la del gerador mas suave -> puntitos fijos en esa zona mientras haya Guard. Ahora se mide CUANTO se sale de las cajas y el
+	// cambio es gradual: nada hasta 0.06, completo desde 0.16 (el fantasma de verdad se sale por mucho mas; el borde de la caja no).
+	float ex = 1e9;
+	// caja de colores (min/max) en la vecindad 3x3 del lugar correcto en el actual y en el anterior
 	if (c_ok) {
 		vec3 mn = vec3(1.0), mx = vec3(0.0);
 		for (int j = 0; j < 9; j++) { vec3 a = samp4k(curt, co + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
-		if (all(greaterThanEqual(G, mn - TOL)) && all(lessThanEqual(G, mx + TOL))) return;
+		vec3 dd = max(mn - G, G - mx); ex = min(ex, max(dd.r, max(dd.g, dd.b)));
 	}
-	// idem no anterior
 	if (p_ok) {
 		vec3 mn = vec3(1.0), mx = vec3(0.0);
 		for (int j = 0; j < 9; j++) { vec3 a = samp4k(prevt, po + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
-		if (all(greaterThanEqual(G, mn - TOL)) && all(lessThanEqual(G, mx + TOL))) return;
+		vec3 dd = max(mn - G, G - mx); ex = min(ex, max(dd.r, max(dd.g, dd.b)));
 	}
-	// PARADO NA TELA (a "mascara reativa" dos apps de PC): sombra e luz andam com o carro/camera, mas o vetor ali e o do
-	// asfalto. Se o pixel do gerador existe no MESMO lugar da tela no atual E no anterior, e coisa que acompanha a camera
-	// (carro, sombra dele): fica como o gerador fez. (Fantasma de algo que passou nao esta nos dois -> continua pego.)
-	{
+	// PARADO NA TELA (a "mascara reativa" dos apps de PC): si el pixel del gerador existe en el MISMO lugar de la pantalla en el actual Y en
+	// el anterior, es algo que acompana a la camara (coche, su sombra): se queda como el gerador lo hizo.
+	if (ex > 0.06) {
 		vec3 mn = vec3(1.0), mx = vec3(0.0);
 		for (int j = 0; j < 9; j++) { vec3 a = samp4k(curt, vec2(o) + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
-		if (all(greaterThanEqual(G, mn - TOL)) && all(lessThanEqual(G, mx + TOL))) {
-			mn = vec3(1.0); mx = vec3(0.0);
-			for (int j = 0; j < 9; j++) { vec3 a = samp4k(prevt, vec2(o) + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
-			if (all(greaterThanEqual(G, mn - TOL)) && all(lessThanEqual(G, mx + TOL))) return;
-		}
+		vec3 d1 = max(mn - G, G - mx);
+		mn = vec3(1.0); mx = vec3(0.0);
+		for (int j = 0; j < 9; j++) { vec3 a = samp4k(prevt, vec2(o) + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
+		vec3 d2 = max(mn - G, G - mx);
+		ex = min(ex, max(max(d1.r, max(d1.g, d1.b)), max(d2.r, max(d2.g, d2.b))));
 	}
+	float wg = smoothstep(0.06, 0.16, ex);
+	if (wg <= 0.0) return;
 	// inventado (nao existe em nenhum dos dois): versao segura (atual deslocado pelo vetor; senao o anterior)
 	vec3 cs = samp4k(curt, co), ps = samp4k(prevt, po);
 	vec3 res = c_ok ? cs : ps;
@@ -313,5 +317,5 @@ void main() {
 		}
 		if (flips >= 3) res = (cs + ps) * 0.5;
 	}
-	imageStore(outi, o, vec4(res, 1.0));
+	imageStore(outi, o, vec4(mix(G, res, wg), 1.0));
 }

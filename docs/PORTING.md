@@ -47,6 +47,7 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 | `source/mihawk/main.c` | injector: cueva, VI-Patch, unlock, filtro, contador, suspensiones, log (3.1 a 3.7) |
 | `source/mihawk/lsfg_build.h` | filtro (`fx_emit`), contador movido (`g_ovmove`) (3.6, 3.7) |
 | `source/mihawk/menu_logic.h` | opciones, presets, filtro, graficos, pestanas L1/R1, pestana VI-Patch (3.2, 3.3, 3.5, 3.6, 3.10) |
+| `source/vg/vg_guard.comp` | cola de la conferencia general (mezcla gradual); `mihawk/guard_k.h` se regenera con `tools/fx/build_guard.mjs` |
 | `source/mihawk/menu_draw.h` | tema naranja, pestanas, toggles (3.3) |
 | `source/mihawk/web_menu.h`, `web_page.html` | servidor web de hasta 5 conexiones y pagina propia (3.3) |
 | `payloads.json`, `README.md` | nombre/URL del release |
@@ -124,11 +125,12 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 - **Que**: `guard=0|1` en `config.txt` (defecto 1) y fila *Guard* en la pagina Main (oculta en HDR). Apagado = la palabra 12 del buffer UI lleva el bit 31 (`FXWORD()` = `0x80000000`, lo mismo que el "gerador puro" de HDR): `vg_guard.comp` y `vg_blur.comp` salen sin hacer nada, queda el generador (MihawkGen o Lossless). Vale al instante (`apply_live`), sin remontar el pipe, y asi el filtro de imagen y el contador nuevo siguen funcionando.
 - **Donde**: `menu_logic.h`: `g_guard`, `FXWORD()`, `guard_eff()` (resolucion Off = sin Guard), `IT_GUARD` (enum, texto, `menu_view`, `menu_change`, `item_hidden`), ayuda de `AF_ON`, `settings_load/save`; `MODO_NAME[6/7]` sin "+ Guard".
 - **Descartado**: usar el pipe 0 (MihawkGen sin Guard, `want_kind()` -> 0): no emite el filtro, y trae el contador antiguo. No lo repitas.
+- **Guard sin puntos (`source/vg/vg_guard.comp`, cola del shader)**: la "conferencia general" cambiaba el pixel por completo si salia de las cajas +-0.045; ahora mide cuanto sale (`ex`) y mezcla `smoothstep(0.06, 0.16, ex)`. Es una hipotesis (puntos fijos al mezclar pixeles nitidos reales con los suaves del generador en zonas de mucho detalle), no confirmada en consola. **`guard_k.h` ya no sale de RADV/Linux sino de `cd tools/fx && node build_guard.mjs`** (glslang + psbc de LPZ, el mismo compilador del Builder): con el shader original da el mismo `rsrc1/rsrc2` (0x602c0007 / 0x988), los mismos 4 SGPR de usuario y la misma posicion de la palabra alta que el `guard_k.h` de LPZ. Al portar: si LPZ cambia `vg_guard.comp`, reaplicar esa cola (marcador `[unified]`) y volver a correr `build_guard.mjs`; en `mihawk.txt` aparece `Guard: novo ... sustitucion gradual`.
 - **Si LPZ cambia los bits de la palabra 12**: revisar `vg_guard.comp` (`F & 0x80000000u`).
 
-### 3.11 Avisos al klog
-- `shared/notify_cfg.h` (`kuri_popups()`, lee `notify=` de config.txt); en `auto/main.c`, `boot3/main.c` y `mihawk/main.c` cada `notify()` hace `klog_printf("[Kuri-LPZ] %s
-", msg)` y solo sigue al aviso emergente si `notify=1`. `klog_printf` viene en `crt1.o` del SDK. `settings_save` conserva `notify`. Si LPZ agrega `notify()` nuevos, nada que hacer; si agrega otra via de aviso, pasarla por `notify()`.
+### 3.11 Avisos solo al klog
+- `shared/notify_cfg.h` solo incluye `ps5/klog.h`; en `auto/main.c`, `boot3/main.c` y `mihawk/main.c` cada `notify()` hace `klog_printf("[Kuri-LPZ] %s
+", msg)` y NADA mas (sin `sceNotificationSend`, sin opcion para volver). `klog_printf` viene en `crt1.o` del SDK. `boot3/le3.c` y `mihawk/rescue.c` (de LPZ) siguen con su `notify` emergente pero no se compilan. Si LPZ agrega un `notify()` nuevo o una llamada directa a `sceNotificationSend`, pasarla por `notify()`.
 
 ### 3.12 Nombre, version, sin avisos de LPZ
 - Nombre *Kuri - LPZ*, version `v1.0` (avisos, cabecera web, cabecera del menu), sin comprobacion de versiones (el comentario esta en `auto/main.c` ~linea 104), sin "Report a problem". Al portar, mantener el nombre en los textos nuevos de LPZ.

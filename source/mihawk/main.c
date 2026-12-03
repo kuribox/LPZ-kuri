@@ -42,18 +42,13 @@ extern const unsigned int WEIGHTS_LEN;
 
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
-int sceNotificationSend(int userId, bool isLogged, const char *payload);
 #ifndef LPZ_VERSION
 #define LPZ_VERSION "v1.0"
 #endif
 #include "../shared/notify_cfg.h"
-static void notify(const char *msg) {
-  char buf[512];
+static void notify(const char *msg) {   /* [unified] los avisos van SOLO al klog (como VI-Patch): sin aviso emergente */
   char mv[300]; if (!strncmp(msg, "Kuri - LPZ", 10)) { snprintf(mv, sizeof mv, "Kuri - LPZ " LPZ_VERSION "%s", msg + 10); msg = mv; }   /* versao em toda notificacao */
   klog_printf("[Kuri-LPZ] %s\n", msg);   /* [unified] aviso -> klog; el emergente solo con notify=1 */
-  if (!kuri_popups()) return;
-  snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
-  sceNotificationSend(0xFE, true, buf);
 }
 /* (correcao 0007) kernel panic ao fechar o jogo: toda copia de/para a memoria do jogo (laco, menu e pagina web) confere
  * antes se o processo esta saindo. Pelo sysctl (o layout do inicio do kinfo_proc e o mesmo em todo firmware), sem offsets
@@ -595,7 +590,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
       g_gdk_off = a;
     } else g_gdk = -1;
   } else g_gdk = -1;
-  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS)" : "o do pacote");
+  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS) + [unified] sustitucion gradual (sin puntos)" : "o do pacote");
   /* [unified] filtro de imagen (source/fx): codigo de los 3 kernels psbc + 2 tablas, a continuacion del Guard, en el mismo espacio libre */
   g_fxm = 0;
   { int want = fx_want_mode(); g_fx_mount_want = want;
