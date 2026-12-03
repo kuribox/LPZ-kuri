@@ -334,7 +334,8 @@ int main(void) {
       fprintf(g_log, "resolucao interna: %d%%\n", pct);
       apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
     if (frozen) kill(pid, SIGCONT); }
-  if (r == 1 && g_ul_want && !game_leaving(pid)) {   /* [unified] 120 Hz: lo negocio yo salvo que VI-Patch ("120 Hz") lo tenga */
+  if (r == 1 && g_ul_want && !ul_cfg_hz120()) fprintf(g_log, "120 Hz: desactivado (hz120=0): la pantalla se queda como este; el desbloqueo de FPS sigue" "\n");
+  if (r == 1 && g_ul_want && ul_cfg_hz120() && !game_leaving(pid)) {   /* [unified] 120 Hz: lo negocio yo salvo que VI-Patch ("120 Hz") lo tenga */
     int cap60 = g_ul_fps_ours || ul_vi_cap60();
     if (!cap60) fprintf(g_log, "unlock 120 Hz: no hay limite de 60 FPS activo (ni mio ni de VI-Patch): se queda en 60 Hz\n");
     else if (ul_vi_owns_120()) fprintf(g_log, "unlock 120 Hz: VI-Patch (120 Hz) negocia el HDMI; mihawk pone los divisores al medir la pantalla\n");

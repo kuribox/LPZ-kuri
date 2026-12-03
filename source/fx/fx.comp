@@ -3,8 +3,11 @@
 // Se aplica en el cuadro REAL del juego (3840x2160, buffer de pantalla) al principio de la lista de la GPU, antes de que el
 // generador lo lea: el generado hereda el ajuste porque interpola cuadros ya ajustados.
 // Interfaz psbc (sin push constants): binding 0 = imagen de pantalla (storage, en el sitio), binding 1 = buffer UI (palabras).
-//   UI: w[4] = 0x46584F4E ("FXON", si no esta, NO hace nada), w[5] brillo (+/-), w[6] contraste, w[7] saturacion,
-//       w[8] temperatura (-1 fria .. +1 calida), w[9] gamma, w[10] vibrance, w[11] nitidez: escala RCAS (2^-stops; 0 = sin nitidez)
+//   UI: w[4] = 0x46584F4E ("FXON", si no esta, NO hace nada)
+//       w[5] = int8 x4: brillo, contraste, saturacion, vibrance      (pasos -10..10)
+//       w[6] = int8 x4: temperatura, gamma, negros, blancos
+//       w[7] = int8 x3: rojo, verde, azul (ganancia por canal)
+//       w[8] = fuerza de la nitidez (float; 0 = sin nitidez), w[9] = modo (0 Standard = unsharp con limite, 1 = FSR RCAS)
 // PHASE 0 / 1: la nitidez lee 4 vecinos, y en el sitio eso es una carrera. Se hace en 2 pasadas tipo tablero de ajedrez: la 0
 //   escribe los pixeles (x+y) pares leyendo solo impares (que nadie toca en esa pasada); la 1 los impares leyendo los pares
 //   ya ajustados. PHASE 2: solo color, todos los pixeles de una vez.
@@ -16,10 +19,17 @@ layout(std430, binding = 1) readonly buffer UI { uint w[]; } ui;
 #endif
 const ivec2 SZ = ivec2(3840, 2160);
 float F(uint i) { return uintBitsToFloat(ui.w[i]); }
+float S(uint i, int k) { return float(bitfieldExtract(int(ui.w[i]), k * 8, 8)); }   // paso con signo
 
 vec3 grade(vec3 c) {
-	float bri = F(5u), con = F(6u), sat = F(7u), tmp = F(8u), gam = F(9u), vib = F(10u);
-	c *= vec3(1.0 + 0.10 * tmp, 1.0, 1.0 - 0.10 * tmp);
+	float bri = S(5u, 0) * 0.02, con = 1.0 + S(5u, 1) * 0.03, sat = 1.0 + S(5u, 2) * 0.05, vib = S(5u, 3) * 0.05;
+	float tmp = S(6u, 0) * 0.1, gam = 1.0 + S(6u, 1) * 0.03, blk = S(6u, 2) * 0.012, wht = S(6u, 3) * 0.012;
+	vec3 gain = 1.0 + vec3(S(7u, 0), S(7u, 1), S(7u, 2)) * 0.03;
+	// negros y blancos (como Lightroom): + sube las sombras / aclara los blancos
+	float lo = -blk, hi = 1.0 - wht;
+	c = (c - lo) / max(hi - lo, 0.05);
+	// color por canal + temperatura
+	c *= gain * vec3(1.0 + 0.10 * tmp, 1.0, 1.0 - 0.10 * tmp);
 	c = (c - 0.5) * con + 0.5 + bri;
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	float sp = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
@@ -45,17 +55,25 @@ void main() {
 	vec4 src = imageLoad(img, p);
 	vec3 e = grade(src.rgb);
 #if PHASE != 2
-	float scale = F(11u);
-	if (scale > 0.0) {
+	float amount = F(8u);
+	if (amount > 0.0) {
 		bool raw = (PHASE == 1);   // en la pasada 1 los vecinos (pares) ya estan ajustados
 		vec3 b = at(p + ivec2(0, -1), raw), d = at(p + ivec2(-1, 0), raw), f = at(p + ivec2(1, 0), raw), h = at(p + ivec2(0, 1), raw);
 		vec3 mn = min(min(min(b, d), min(f, h)), e);
 		vec3 mx = max(max(max(b, d), max(f, h)), e);
-		vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
-		vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
-		vec3 lobeRGB = max(-hitMin, hitMax);
-		float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * scale;
-		e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+		if (ui.w[9] == 0u) {
+			// Standard: unsharp de cruz, con el sobreimpulso limitado al 30% del rango local (sin halos duros)
+			vec3 avg = (b + d + f + h) * 0.25;
+			vec3 lim = (mx - mn) * 0.3;
+			e = clamp(e + amount * (e - avg), mn - lim, mx + lim);
+		} else {
+			// FSR 1 RCAS (FidelityFX, MIT): amount = 2^-stops
+			vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
+			vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
+			vec3 lobeRGB = max(-hitMin, hitMax);
+			float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * amount;
+			e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+		}
 	}
 #endif
 	imageStore(img, p, vec4(clamp(e, 0.0, 1.0), src.a));

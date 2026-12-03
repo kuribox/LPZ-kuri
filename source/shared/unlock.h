@@ -30,6 +30,11 @@ static inline int ul_cfg_unlock(void) {   /* "unlock=0" en /data/lpz/config.txt 
   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "unlock=", 7)) v = atoi(l + 7); fclose(c); }
   return v != 0;
 }
+static inline int ul_cfg_hz120(void) {   /* "hz120=0": no se pide 120 Hz al HDMI (el desbloqueo de FPS sigue); por defecto 1 */
+  int v = 1; FILE *c = fopen(UL_CFG_PATH, "r");
+  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "hz120=", 6)) v = atoi(l + 6); fclose(c); }
+  return v != 0;
+}
 static inline int ul_vi_owns_fps(void) { return vi_on("60 FPS") || vi_on("40 FPS"); }
 static inline int ul_vi_owns_120(void) { return vi_on("120 Hz"); }
 static inline int ul_vi_cap60(void)    { return vi_on("60 FPS") && !vi_on("40 FPS"); }
