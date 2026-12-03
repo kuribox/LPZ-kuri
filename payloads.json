@@ -1,13 +1,13 @@
 {
-  "name": "LPZ Framegen",
+  "name": "Kuri - LPZ",
   "payloads": [
     {
-      "id": "lpz-framegen",
-      "name": "LPZ Framegen",
-      "description": "Frame generation for GTA VI (PPSA38500 01.002.001) on a jailbroken base PS5: 30 -> 60 FPS",
-      "filename": "lpz_framegen.elf",
-      "version": "v1.3.1",
-      "url": "https://github.com/Lilpez/LPZ-Framegen/releases/latest/download/lpz_framegen.elf"
+      "id": "kuri-lpz",
+      "name": "Kuri - LPZ",
+      "description": "Frame generation + FPS unlock + image filter for GTA VI (PPSA38500 01.002.001) on a jailbroken PS5, next to VI-Patch",
+      "filename": "Kuri-LPZ.elf",
+      "version": "v1.0",
+      "url": "https://github.com/kuribox/LPZ-kuri/releases/latest/download/Kuri-LPZ.elf"
     }
   ]
 }

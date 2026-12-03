@@ -9,10 +9,12 @@ It is a derivative work of [LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen
 ## What it does
 
 - **Frame generation** (from LPZ Framegen): MihawkGen on the console's GPU, with Guard (motion-vector / depth fixes), or the optional Lossless generator if you provide your own Lossless Scaling files through the LPZ builder.
-- **FPS unlock** (from gk-lpz / HSgod): removes the 30 FPS cap so the game can run above 30 real frames, at 60 Hz or 120 Hz output.
-  - With a **120 Hz** output every real frame gets a generated one (35 real -> 70 shown).
-  - With a **60 Hz** output the generator fills the rest of the 60 refreshes (35 real -> ~25 generated -> 60 shown; 60+ real -> none). *(untested in all scenes)*
-  - The **120 Hz mode is a separate option**; the unlock works with or without it.
+- **FPS unlock** (from gk-lpz / HSgod): removes the 30 FPS cap so the game can run above 30 real frames.
+  - **Use it with 120 Hz output**: every real frame gets a generated one (35 real -> 70 shown).
+  - **At 60 Hz, unlock + frame generation does not work well** (the game stays at 30 real FPS). On a 60 Hz TV use the 60 Hz presets: game at 30 + frame generation = 60.
+  - The **120 Hz mode is a separate option** from the unlock.
+- **Presets**: 60 Hz, 60 Hz + Filter, 120 Hz, 120 Hz + Filter and Custom. "+ Filter" turns on the image filter with sharpen 8 and a color look.
+- **Graphics**: Low shadows, Low reflections and Low volumetrics as separate switches (patch sites from HSgod's FPS Unlocker).
 - **Image filter** (new, independent of the generator): works on top of MihawkGen and Lossless, SDR only.
   - Sharpen, two modes: **Standard** (local-contrast unsharp) and **FSR** (the RCAS pass of AMD FidelityFX FSR 1, with the RCAS denoise).
   - Color: brightness, contrast, saturation, vibrance, temperature, gamma, blacks, whites, and red/green/blue gain. A separate **Color filter on/off** switch lets you compare with and without, keeping your values.
@@ -78,11 +80,10 @@ The image-filter and counter shaders are pre-built into `source/mihawk/fx_k.h` a
 
 ## Known limitations
 
-- **FPS unlock + frame generation only works well at 120 Hz.** At 60 Hz the display can only take 60 frames per second and every generated frame competes with the real ones for the same flip queue and buffers, so the game gets held at 30 real FPS (frame generation fills to 60). Use the 120 Hz presets for unlocked FPS with frame generation, or the 60 Hz presets (no unlock) on a 60 Hz TV.
+- **FPS unlock + frame generation only works well at 120 Hz.** At 60 Hz every generated frame competes with the real ones for the same display queue and buffers (found with a simulation, not confirmed on hardware), so the game gets held at 30 real FPS (frame generation fills to 60). Use the 120 Hz presets for unlocked FPS with frame generation, or the 60 Hz presets (no unlock) on a 60 Hz TV.
 
 - The image filter is SDR only, and not available with resolution "Off" (that mode has no Guard pipe).
 - Sharpen can add visible noise on a game image that is already upscaled; use a lower level.
-- At 60 Hz the display cannot show more than 60 frames; the generator only fills what fits, so the count can wobble by a few FPS.
 - Only `PPSA38500 v01.002.001` is supported.
 
 ## Credits
