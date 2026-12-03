@@ -1391,6 +1391,9 @@ int main(void) {
           }
           vb0 = s.vbl_count; vt0 = t;
         } }
+      if (g_u60 && t % 60 == 40) { static uint32_t r0, g0, s0; static int tl = -1; if (tl != t) { tl = t; fprintf(f, "t=%d 60 Hz+unlock: en 60 s %u generados, %u reales sin generado, %u vblanks sin imagen nueva, margen %.1f ms, intervalo medio %.1f ms\n", t,
+            (uint32_t)(s.gen_frames - g0), (uint32_t)(s.solo_frames - r0), s.u60_starve - s0, g_tsc_mhz ? s.u60_acc / (g_tsc_mhz * 1000.0) : 0.0, g_tsc_mhz ? s.u60_ema / (g_tsc_mhz * 1000.0) : 0.0);
+          r0 = (uint32_t)s.solo_frames; g0 = (uint32_t)s.gen_frames; s0 = s.u60_starve; } }
       if (g_fxm && t % 60 == 20 && s.pipe_kind >= 1) { uint32_t uw[6] = {0}; kernel_proc_copyout(pid, s.va + g_lp->off_ui + 16, uw, sizeof uw);
         fprintf(f, "t=%d filtro: modo %d, palabras UI 4..9 en la GPU = %#x %#x %#x %#x %#x(%.3f) %#x\n", t, g_fxm, uw[0], uw[1], uw[2], uw[3], uw[4], *(float *)&uw[4], uw[5]); }
       if (t % 30 == 5 && s.pipe_kind >= 1 && g_lp->scr_wave) {    /* registrador de scratch do jogo (guardado pela lista) */

@@ -192,6 +192,7 @@ static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
       /* pestanas */
       int ty = y + 110, th = 76, tw = (xr - x) / 4;
       md_rrect(x, ty, xr, ty + th, 39, C_CHIP, 1);
+      md_text(&F_KEYS, x - 34, md_base(&F_KEYS, ty + th / 2), "L1", 2, C_FAINT, 1); md_text(&F_KEYS, xr + 34, md_base(&F_KEYS, ty + th / 2), "R1", 2, C_FAINT, 1);
       for (int t = 0; t < 4; t++) {
         int tx0 = x + t * tw, act = t == v->page;
         if (act) md_rrect(tx0 + 5, ty + 5, tx0 + tw - 5, ty + th - 5, 34, C_ACC, 1);

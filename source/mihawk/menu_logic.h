@@ -60,28 +60,29 @@ static const int MODO_CICLO[] = {6, 7, 1, 0};
 #define NMODO 4   /* o 5o (captura) so pelo config */
 #define NFLUXO 3
 /* PRESETS: o que a maioria precisa escolher. Mudar algo nas avancadas vira "Personalizado". */
-struct preset { const char *name, *d1, *d2; int fx, blur; };
+struct preset { const char *name, *d1, *d2; int fx, blur, unlock, hz; };   /* [unified] unlock/hz: desbloqueo de FPS y salida a 120 Hz */
 /* O preset so escolhe as correcoes de imagem (chaves do Guard, fx) e o motion blur; o gerador e escolhido a parte. */
 static const struct preset PRESETS[] = {
-  {"Balanced",    "Best image: all fixes + motion blur.",  "Heavier. Needs SDR.",             23, 2},
-  {"Performance", "Lightest: character + subtitle fix.",      "Recommended for most players.",   49, 0},
-  {"Custom",      "Your own mix, set in More settings:",   "image fixes, motion blur, sharpness.", -1, 0},   /* (0026) */
+  {"60 Hz",  "Real FPS unlocked, frame gen fills up to 60.", "Light image fixes. For 60 Hz TVs.",       49, 0, 1, 0},   /* [unified] */
+  {"120 Hz", "120 Hz output: one generated per real frame.",  "Light image fixes. Needs a 120 Hz TV.",   49, 0, 1, 1},
+  {"Custom", "Your own mix, set in More settings:",           "fixes, blur, FPS unlock, 120 Hz.",       -1, 0, -1, -1},
 };
 #define NPRESET 3
 #define PRESET_CUSTOM 2
-#define PRESET_PADRAO 1   /* Performance */
+#define PRESET_PADRAO 0   /* 60 Hz */
+static int g_unlock, g_hz120;   /* [unified] definidos mas abajo (los presets los cambian) */
 #ifdef NO_LSFG
 static int g_has_lsfg = 0;   /* versao de distribuicao: Lossless so com o pacote do jogador (/data/lpz/lossless.pack) */
 #else
 static int g_has_lsfg = 1;   /* Lossless disponivel (shaders do Lossless.dll do jogador) */
 #endif
-static void preset_apply(int i) { if (i != PRESET_CUSTOM) { g_set.fx = PRESETS[i].fx; g_set.blur = PRESETS[i].blur; } g_set.preset = i; }
+static void preset_apply(int i) { if (i != PRESET_CUSTOM) { g_set.fx = PRESETS[i].fx; g_set.blur = PRESETS[i].blur; g_unlock = PRESETS[i].unlock; g_hz120 = PRESETS[i].hz; } g_set.preset = i; }
 /* O Lossless pode ser escolhido? Hoje: a build traz os shaders do Lossless. (E aqui que entra a conferencia do
  * Lossless.dll do proprio jogador quando o carregamento pelo DLL existir.) */
 static char g_pack_msg[96] = "built in";   /* resultado da carga do pacote (vai para o log) */
 static int lossless_ready(void) { return g_has_lsfg; }
 static int preset_guess(void) {   /* config antigo, sem preset: acha o que bate */
-  for (int i = 0; i < PRESET_CUSTOM; i++) if (PRESETS[i].fx == g_set.fx) return i;
+  for (int i = 0; i < PRESET_CUSTOM; i++) if (PRESETS[i].fx == g_set.fx && PRESETS[i].blur == g_set.blur && PRESETS[i].unlock == g_unlock && PRESETS[i].hz == g_hz120) return i;
   return PRESET_CUSTOM;
 }
 static int g_res_boot = 2, g_gfx_boot;                             /* resolucao com que o jogo abriu */
@@ -186,8 +187,7 @@ static void settings_load(void) {
 #ifdef NO_LSFG
   if (g_set.modo != 0 && g_set.modo != 7 && !(g_set.modo == 6 && g_has_lsfg)) g_set.modo = 7;
 #endif
-  if (!have_preset) g_set.preset = preset_guess();
-  if (g_set.preset != PRESET_CUSTOM) { int bl = g_set.blur, hb = have_blur; preset_apply(g_set.preset); if (hb) g_set.blur = bl; }
+  (void)have_preset; (void)have_blur; g_set.preset = preset_guess();   /* [unified] el preset sale de lo que esta puesto (60 Hz / 120 Hz / Custom) */
   g_hz120_boot = g_hz120; g_unlock_boot = g_unlock; g_weather_boot = g_weather; g_vig_boot = g_no_vig; g_hdr_boot = g_hdr_opt; g_res_boot = g_set.res; g_gfx_boot = g_set.gfx; g_modo_saved = g_set.modo; g_fluxo_saved = g_set.fluxo;
   { FILE *sf = fopen(SUSP_PATH, "r"); if (sf) { char l[64]; int fx = 0, md = 0; while (fgets(l, sizeof l, sf)) { if (!strncmp(l, "fx=", 3)) fx = atoi(l + 3); if (!strncmp(l, "modo=", 5)) md = atoi(l + 5); } fclose(sf);
     if (fx && g_fx.on) { g_fx.on = 0; g_fb_fx = 1; }                                           /* el archivo sigue diciendo "filtro=1": solo esta sesion arranca sin el */
@@ -198,8 +198,8 @@ static void settings_load(void) {
 static void settings_save(void) {
   FILE *c = fopen(CFG_PATH, "w");
   if (c) {
-    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\nunlock=%d\npayload_off=%d\n",
-            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather_raw, g_network, g_unlock, g_payload_off);
+    fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nnetwork=%d\nunlock=%d\npayload_off=%d\n",
+            g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_network, g_unlock, g_payload_off);
     fprintf(c, "filtro=%d\nfiltro_nitidez=%d\nfiltro_brillo=%d\nfiltro_contraste=%d\nfiltro_saturacion=%d\nfiltro_vibrance=%d\nfiltro_temperatura=%d\nfiltro_gamma=%d\nfiltro_modo=%d\nfiltro_negros=%d\nfiltro_blancos=%d\nfiltro_rojo=%d\nfiltro_verde=%d\nfiltro_azul=%d\nfiltro_color=%d\nhz120=%d\n",
             (g_fx.on || g_fb_fx), g_fx.sharp, g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib, g_fx.tmp, g_fx.gam, g_fx.mode, g_fx.blk, g_fx.wht, g_fx.r, g_fx.g, g_fx.b, g_fx.col, g_hz120);
     fclose(c);
@@ -234,8 +234,8 @@ static void ui_action(int row, int sel, const char *label) {
 }
 
 /* duas paginas: 0 = principal, 1 = mais ajustes. Cada item tem 2 linhas de explicacao no rodape (linhas 12 e 13). */
-enum { AF_ON, AF_MODE, AF_SHARP, AF_COL, AF_COLORS, AF_RESET, AF_BACK, NFX };   /* [unified] pagina 2: filtro de imagen */
-enum { AC_BRI, AC_CON, AC_SAT, AC_VIB, AC_TMP, AC_GAM, AC_BLK, AC_WHT, AC_R, AC_G, AC_B, AC_RESET, AC_BACK, NFC };   /* pagina 3: color */
+enum { AF_ON, AF_MODE, AF_SHARP, AF_COLORS, AF_RESET, AF_BACK, NFX };   /* [unified] pagina 2: filtro de imagen */
+enum { AC_COL, AC_BRI, AC_CON, AC_SAT, AC_VIB, AC_TMP, AC_GAM, AC_BLK, AC_WHT, AC_R, AC_G, AC_B, AC_RESET, AC_BACK, NFC };   /* pagina 3: color */
 enum { IT_FG, IT_GEN, IT_PRESET, IT_ADV, IT_POWER, IT_RELOAD, IT_CLOSE, NMAIN };   /* (0025) Report e (0026) Motion blur foram para More settings */
 /* (0026) More settings: primeiro o que o Custom usa, depois o resto */
 enum { AV_FILTER, AV_FIX, AV_BLUR, AV_SHARP, AV_RES, AV_FILA, AV_FPS, AV_GFX, AV_VIG, AV_WEATHER, AV_UNLOCK, AV_HZ120, AV_HDR, AV_CMENU, AV_REPORT, AV_BACK, NADV };
@@ -250,7 +250,8 @@ static char g_player_id[12] = "------";   /* ID fixo deste console (aparece no m
 static int g_report_req;   /* "Report a problem" pedido no menu (o laco principal envia) */
 static int g_ovmenu, g_ov_ready, g_ov_dirty;   /* menu bonito (modos com Guard): ativo / imagem enviada / redesenhar */
 static char g_h1[64], g_h2[64]; static int g_hwarn;   /* explicacao do item selecionado (2 linhas) */
-static int item_hidden(int page, int i) { if (page == 1 && i == AV_REPORT) return 1;   /* [unified] sin "Report a problem" (no soy el autor original) */
+static int item_hidden(int page, int i) { if (page == 1 && (i == AV_REPORT || i == AV_VIG || i == AV_WEATHER)) return 1;   /* [unified] clima y vignette: de VI-Patch */
+    /* [unified] sin "Report a problem" (no soy el autor original) */
   if (page == 2) return g_ovmenu && i == AF_BACK; if (page == 3) return g_ovmenu && i == AC_BACK; return (g_ovmenu && (page ? i == AV_BACK : i == IT_CLOSE)) || (page && (i == AV_BLUR || i == AV_FIX) && g_hdr_now) || (page && i == AV_HDR) || (!page && i == IT_POWER) || (!page && i == IT_RELOAD && !g_ovmenu); }   /* IT_POWER: solo desde la pagina web (con el mando seria facil apagarlo sin querer) */   /* HDR: funciona sozinho (so avisa); sem opcao no menu */   /* no painel, o rodape ja diz Close/Back */
 static char g_msg[64];
 
@@ -279,7 +280,7 @@ static void ui_build(void) {
     case IT_FG: h1 = "Turns 30 FPS into 60 FPS."; snprintf(v, sizeof v, "Quick on/off: hold %s", COMBOS[g_set.c_fg].name); h2 = v; break;
     case IT_GEN: h1 = "MihawkGen: built in, works for everyone.";
       h2 = lossless_ready() ? "Lossless: lighter on the console." : "Lossless: needs your Lossless Scaling files."; break;
-    case IT_PRESET: h1 = "Balanced: best image.  Performance: lighter."; h2 = "Custom: your own mix in More settings."; break;
+    case IT_PRESET: h1 = "60 Hz: unlock + fill to 60.  120 Hz: 120 Hz TV."; h2 = "Custom: your own mix in More settings."; break;
     case IT_ADV: h1 = "Custom mix, resolution, lag, FPS counter,"; h2 = "game tweaks and shortcuts."; break;
     case IT_POWER: h1 = "Master switch: Off = LPZ does nothing."; h2 = "On again applies at the next game launch."; break;
     case IT_CLOSE: h1 = "Saves your settings and closes this menu."; break;
@@ -288,31 +289,31 @@ static void ui_build(void) {
     ui_item(1, g_sel == AF_ON, "Image filter", g_fx.on ? "On" : "Off");
     ui_item(2, g_sel == AF_MODE, "Sharpen mode", FXM_NAME[g_fx.mode]);
     ui_item(3, g_sel == AF_SHARP, "Sharpen", FXS_NAME[g_fx.sharp]);
-    ui_item(4, g_sel == AF_COL, "Color filter", g_fx.col ? "On" : "Off");
-    ui_action(5, g_sel == AF_COLORS, "Color adjustments  >");
-    ui_action(6, g_sel == AF_RESET, "Reset to default");
+    ui_action(4, g_sel == AF_COLORS, "Color adjustments  >");
+    ui_action(5, g_sel == AF_RESET, "Reset to default");
     switch (g_sel) {
     case AF_ON: h1 = "Sharpen + color on the final image."; h2 = "Works with any generator. SDR only."; break;
     case AF_MODE: h1 = "Standard: strong, local-contrast sharpen."; h2 = "FSR (RCAS): AMD FSR1's sharpen pass, subtler."; break;
     case AF_SHARP: h1 = "Sharpens every frame (real and generated)."; h2 = "Takes effect right away."; break;
-    case AF_COL: h1 = "On/Off for ALL the color adjustments below,"; h2 = "to compare with and without. Values are kept."; break;
     case AF_RESET: h1 = "Sharpen back to 4 / Standard, colors to 0."; h2 = "The On/Off switch is not changed."; break;
     default: h1 = "Brightness, contrast, color, blacks, whites."; break;
     }
   } else if (g_page == 3) {   /* [unified] color */
-    ui_item(1, g_sel == AC_BRI, "Brightness", fx_txt(0, g_fx.bri));
-    ui_item(2, g_sel == AC_CON, "Contrast", fx_txt(1, g_fx.con));
-    ui_item(3, g_sel == AC_SAT, "Saturation", fx_txt(2, g_fx.sat));
-    ui_item(4, g_sel == AC_VIB, "Vibrance", fx_txt(3, g_fx.vib));
-    ui_item(5, g_sel == AC_TMP, "Temperature", fx_txt(4, g_fx.tmp));
-    ui_item(6, g_sel == AC_GAM, "Gamma", fx_txt(5, g_fx.gam));
-    ui_item(7, g_sel == AC_BLK, "Blacks", fx_txt(6, g_fx.blk));
-    ui_item(8, g_sel == AC_WHT, "Whites", fx_txt(7, g_fx.wht));
-    ui_item(9, g_sel == AC_R, "Red", fx_txt(8, g_fx.r));
-    ui_item(10, g_sel == AC_G, "Green", fx_txt(9, g_fx.g));
-    ui_item(11, g_sel == AC_B, "Blue", fx_txt(10, g_fx.b));
-    ui_action(12, g_sel == AC_RESET, "Reset colors");
+    ui_item(1, g_sel == AC_COL, "Color filter", g_fx.col ? "On" : "Off");   /* [unified] */
+    ui_item(2, g_sel == AC_BRI, "Brightness", fx_txt(0, g_fx.bri));
+    ui_item(3, g_sel == AC_CON, "Contrast", fx_txt(1, g_fx.con));
+    ui_item(4, g_sel == AC_SAT, "Saturation", fx_txt(2, g_fx.sat));
+    ui_item(5, g_sel == AC_VIB, "Vibrance", fx_txt(3, g_fx.vib));
+    ui_item(6, g_sel == AC_TMP, "Temperature", fx_txt(4, g_fx.tmp));
+    ui_item(7, g_sel == AC_GAM, "Gamma", fx_txt(5, g_fx.gam));
+    ui_item(8, g_sel == AC_BLK, "Blacks", fx_txt(6, g_fx.blk));
+    ui_item(9, g_sel == AC_WHT, "Whites", fx_txt(7, g_fx.wht));
+    ui_item(10, g_sel == AC_R, "Red", fx_txt(8, g_fx.r));
+    ui_item(11, g_sel == AC_G, "Green", fx_txt(9, g_fx.g));
+    ui_item(12, g_sel == AC_B, "Blue", fx_txt(10, g_fx.b));
+    ui_action(13, g_sel == AC_RESET, "Reset colors");
     switch (g_sel) {
+    case AC_COL: h1 = "On/Off for ALL the color adjustments below,"; h2 = "to compare with and without. Values are kept."; break;
     case AC_BLK: h1 = "+ lifts the shadows, - deepens the blacks."; break;
     case AC_WHT: h1 = "+ brighter whites, - softer highlights."; break;
     case AC_R: case AC_G: case AC_B: h1 = "Gain of one color channel."; break;
@@ -331,8 +332,8 @@ static void ui_build(void) {
     if (0) ui_item(7, g_sel == AV_HDR, "HDR mode", g_hdr_opt ? (g_hdr_opt != g_hdr_boot ? "Experimental (restart)" : "Experimental") : (g_hdr_opt != g_hdr_boot ? "Off (restart)" : "Off"));
     ui_item(12, g_sel == AV_HZ120, "120 Hz output", g_hz120 ? (g_hz120 != g_hz120_boot ? "On (restart)" : "On") : (g_hz120 != g_hz120_boot ? "Off (restart)" : "Off"));
     ui_item(7, g_sel == AV_UNLOCK, "FPS unlock (60 real)", g_unlock ? (g_unlock != g_unlock_boot ? "On (restart)" : "On") : (g_unlock != g_unlock_boot ? "Off (restart)" : "Off"));
-    ui_item(9, g_sel == AV_WEATHER, "Built-in weather fix", g_weather ? (g_weather != g_weather_boot ? "On (restart)" : "On") : (g_weather != g_weather_boot ? "Off (restart)" : "Off"));
-    ui_item(8, g_sel == AV_VIG, "Vignette", g_no_vig ? (g_no_vig != g_vig_boot ? "Off (restart)" : "Off") : (g_no_vig != g_vig_boot ? "On (restart)" : "On"));
+    if (0) ui_item(9, g_sel == AV_WEATHER, "Built-in weather fix", g_weather ? (g_weather != g_weather_boot ? "On (restart)" : "On") : (g_weather != g_weather_boot ? "Off (restart)" : "Off"));
+    if (0) ui_item(8, g_sel == AV_VIG, "Vignette", g_no_vig ? (g_no_vig != g_vig_boot ? "Off (restart)" : "Off") : (g_no_vig != g_vig_boot ? "On (restart)" : "On"));
     ui_item(7, g_sel == AV_GFX, "Lighter graphics", g_set.gfx ? (g_set.gfx != g_gfx_boot ? "Off (restart)" : "Off") : (g_set.gfx != g_gfx_boot ? "On (restart)" : "On"));
     ui_item(10, g_sel == AV_CMENU, "Menu shortcut", COMBOS[g_set.c_menu].name);
     switch (g_sel) {
@@ -354,10 +355,10 @@ static void ui_build(void) {
     case AV_BACK: h1 = "Back to the main page."; break;
     }
   }
-  { char d[64]; snprintf(d, sizeof d, "  %s", h1); ui_line(12, 6, d); snprintf(d, sizeof d, "  %s", h2); ui_line(13, 6, d); }
+  if (g_page != 3) { char d[64]; snprintf(d, sizeof d, "  %s", h1); ui_line(12, 6, d); snprintf(d, sizeof d, "  %s", h2); ui_line(13, 6, d); }   /* [unified] la pagina de color usa esas filas */
   snprintf(g_h1, sizeof g_h1, "%s", h1); snprintf(g_h2, sizeof g_h2, "%s", h2);
   g_hwarn = g_page && ((g_sel == AV_RES && RES_VAL[g_set.res] <= 50) || g_sel == AV_HDR);
-  ui_line(14, 3, "  D-pad: select and change  ·  O: close");
+  ui_line(14, 3, "  D-pad: select/change  L1/R1: tabs  O: close");
   ui_line(15, 4, g_msg[0] ? g_msg : "");
 }
 
@@ -406,7 +407,6 @@ static void menu_view(struct md_view *v) {
     ROW(MD_TOGGLE, g_sel == AF_ON, (uint8_t)g_fx.on, 0, 0, 0, 0, "Image filter", 0);
     ROW(MD_VALUE, g_sel == AF_MODE, 0, 0, 0, (uint8_t)off, 0, "Sharpen mode", FXM_NAME[g_fx.mode]);
     ROW(MD_VALUE, g_sel == AF_SHARP, 0, NFXS - 1, (int8_t)(g_fx.sharp - 1), (uint8_t)off, 0, "Sharpen", FXS_NAME[g_fx.sharp]);
-    ROW(MD_TOGGLE, g_sel == AF_COL, (uint8_t)g_fx.col, 0, 0, (uint8_t)off, 0, "Color filter (on / off, keeps your values)", 0);
     ROW(MD_LINK, g_sel == AF_COLORS, 3, 0, 0, 0, 0, "Color adjustments", 0);
     ROW(MD_ACTION, g_sel == AF_RESET, 1, 0, 0, 0, 0, "Reset to default", 0);   /* on = 1: sin confirmacion en la web */
     if (*msg) { ROW(MD_HELP, 0, 0, 0, 0, 0, 1, msg, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, "", 0); }
@@ -415,6 +415,8 @@ static void menu_view(struct md_view *v) {
   } else if (g_page == 3) {   /* [unified] color: por canal, negros y blancos */
     int off = !g_fx.on;
     ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "Color", LPZ_VERSION);
+    ROW(MD_TOGGLE, g_sel == AC_COL, (uint8_t)g_fx.col, 0, 0, (uint8_t)off, 0, "Color filter", 0);   /* [unified] */
+    off = off || !g_fx.col;
     ROW(MD_VALUE, g_sel == AC_BRI, 0, 0, 0, (uint8_t)off, 0, "Brightness", fx_txt(0, g_fx.bri));
     ROW(MD_VALUE, g_sel == AC_CON, 0, 0, 0, (uint8_t)off, 0, "Contrast", fx_txt(1, g_fx.con));
     ROW(MD_VALUE, g_sel == AC_SAT, 0, 0, 0, (uint8_t)off, 0, "Saturation", fx_txt(2, g_fx.sat));
@@ -445,8 +447,6 @@ static void menu_view(struct md_view *v) {
     ROW(MD_VALUE, g_sel == AV_FILA, 0, 0, 0, 0, 0, "Input lag", g_set.fila == 3 ? "Smoother" : g_set.fila ? "Lower lag" : "Unlimited");
     ROW(MD_TOGGLE, g_sel == AV_FPS, (uint8_t)g_set.fps, 0, 0, 0, 0, "FPS counter", 0);
     ROW(MD_TOGGLE, g_sel == AV_GFX, (uint8_t)!g_set.gfx, 0, 0, 0, 0, "Lighter graphics", 0);
-    ROW(MD_TOGGLE, g_sel == AV_VIG, (uint8_t)!g_no_vig, 0, 0, 0, 0, "Vignette", 0);
-    ROW(MD_TOGGLE, g_sel == AV_WEATHER, (uint8_t)g_weather, 0, 0, 0, 0, "Built-in weather fix", 0);
     ROW(MD_TOGGLE, g_sel == AV_UNLOCK, (uint8_t)g_unlock, 0, 0, 0, 0, "FPS unlock (60 real FPS)", 0);
     ROW(MD_TOGGLE, g_sel == AV_HZ120, (uint8_t)g_hz120, 0, 0, 0, 0, "120 Hz output", 0);   /* [unified] */
     ROW(MD_VALUE, g_sel == AV_CMENU, 0, 0, 0, 1, 0, "Menu shortcut", combo_pretty(g_set.c_menu));
@@ -487,7 +487,6 @@ static void fx_change(int sel, int d, uint32_t pressed) {   /* pagina 2 */
   switch (sel) {
   case AF_ON: if (g_fb_fx) { g_fb_fx = 0; susp_save(); g_fx.on = 0; } g_fx.on = !g_fx.on; snprintf(g_msg, sizeof g_msg, "  %s", g_fx.on ? "Filter on (switches in a moment)" : "Filter off (switches in a moment)"); break;
   case AF_MODE: g_fx.mode = !g_fx.mode; break;
-  case AF_COL: g_fx.col = !g_fx.col; break;   /* vale al instante: los colores van en las palabras de UI */
   case AF_SHARP: g_fx.sharp = (g_fx.sharp + NFXS + d) % NFXS; break;
   case AF_COLORS: if (pressed & (BT_CROSS | BT_RIGHT)) { g_page = 3; g_sel = 0; } break;
   case AF_RESET: if (pressed & BT_CROSS) { fx_reset_all(); snprintf(g_msg, sizeof g_msg, "  Filter settings back to default"); } break;
@@ -497,6 +496,7 @@ static void fx_change(int sel, int d, uint32_t pressed) {   /* pagina 2 */
 }
 static void fc_change(int sel, int d, uint32_t pressed) {   /* pagina 3 */
   switch (sel) {
+  case AC_COL: g_fx.col = !g_fx.col; break;   /* vale al instante: los colores van en las palabras de UI */
   case AC_BRI: g_fx.bri = fx_step(g_fx.bri, d); break;
   case AC_CON: g_fx.con = fx_step(g_fx.con, d); break;
   case AC_SAT: g_fx.sat = fx_step(g_fx.sat, d); break;
@@ -540,7 +540,9 @@ static void menu_change(int page, int sel, uint32_t pressed) {
     else { g_fb_modo = 0; susp_save(); g_set.modo = g_set.modo == 6 ? 7 : 6; snprintf(g_msg, sizeof g_msg, "  Generator changes when the menu closes"); }
     break;
   case IT_PRESET: if (g_hdr_now) snprintf(g_msg, sizeof g_msg, "  HDR: Performance only");
-    else preset_apply((g_set.preset + NPRESET + d) % NPRESET); break;   /* (0026) Custom no ciclo: fica com o que esta em More settings */
+    else { preset_apply((g_set.preset + NPRESET + d) % NPRESET);
+      if (g_unlock != g_unlock_boot || g_hz120 != g_hz120_boot) snprintf(g_msg, sizeof g_msg, "  FPS unlock / 120 Hz apply after game restart"); }
+    break;   /* (0026) Custom no ciclo: fica com o que esta em More settings */
   case IT_ADV: if (pressed & (BT_CROSS | BT_RIGHT)) { g_page = 1; g_sel = g_hdr_now ? AV_SHARP : 0; } break;   /* (0026) HDR: os 2 primeiros ficam escondidos */
   case IT_CLOSE: if (pressed & BT_CROSS) { g_menu_open = 0; settings_save(); } break;
   } else switch (sel) {
@@ -567,7 +569,7 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   case AV_REPORT: if ((pressed & BT_CROSS) && !g_report_req) { g_report_req = 1; snprintf(g_msg, sizeof g_msg, "  Sending the log..."); } break;   /* (0025) */
   case AV_BACK: if (pressed & (BT_CROSS | BT_LEFT)) { g_page = 0; g_sel = IT_ADV; } break;
   }
-  if (g_set.preset != PRESET_CUSTOM && (g_set.fx != PRESETS[g_set.preset].fx || (page == 1 && sel == AV_BLUR && g_set.blur != PRESETS[g_set.preset].blur))) g_set.preset = PRESET_CUSTOM;   /* (0026) */
+  if (page == 1 && g_set.preset != PRESET_CUSTOM) g_set.preset = preset_guess();   /* [unified] tocar algo de More settings que no coincide -> Custom */
 }
 
 /* ---- maquina do controle: chamada a cada ~10 ms com os botoes crus (antes da mascara) */
@@ -575,6 +577,8 @@ static uint32_t g_prev_b;
 static uint64_t g_hold_menu_ms, g_hold_fg_ms, g_repeat_ms;
 static int g_combo_fired;
 static void notify(const char *);
+static uint32_t g_tab_arm;   /* [unified] L1 o R1 apretado SOLO: al soltarlo cambia de pestana */
+static void menu_tab(int d) { g_page = (g_page + 4 + d) % 4; g_sel = 0; while (g_sel < 23 && item_hidden(g_page, g_sel)) g_sel++; g_msg[0] = 0; }
 static uint32_t g_taps;   /* (0020) botoes vistos pelo gancho do controle desde a ultima leitura (toque rapido) */
 static void menu_tick(pid_t pid, uint32_t b, uint64_t now_ms, FILE *log) {
   uint32_t cm = COMBOS[g_set.c_menu].mask, cf = COMBOS[g_set.c_fg].mask;
@@ -582,6 +586,13 @@ static void menu_tick(pid_t pid, uint32_t b, uint64_t now_ms, FILE *log) {
   static int seen; if (!seen && b && log) { seen = 1; fprintf(log, "controle: botoes chegando (%#x)\n", b); }   /* diagnostico: menu que nao abre */
   uint32_t pressed = (b | g_taps) & ~g_prev_b;
   int changed = 0, live = 0;
+  if (g_menu_open) {   /* [unified] pestanas: L1 = anterior, R1 = siguiente */
+    uint32_t down = b | g_taps, sh = BT_L1 | BT_R1;
+    uint32_t pr = pressed & sh;
+    if ((pr == BT_L1 || pr == BT_R1) && !(down & ~pr)) g_tab_arm = pr;
+    else if (g_tab_arm && (down & ~g_tab_arm)) g_tab_arm = 0;            /* se sumo otro boton: es un atajo */
+    if (g_tab_arm && !(b & g_tab_arm) && !(pressed & g_tab_arm)) { menu_tab(g_tab_arm == BT_R1 ? 1 : -1); g_tab_arm = 0; changed = 1; }
+  } else g_tab_arm = 0;
   /* combinacoes: segurar 400 ms */
   if ((b & cm) == cm || (cm2 && (b & cm2) == cm2)) { if (!g_hold_menu_ms) g_hold_menu_ms = now_ms; }
   else g_hold_menu_ms = 0;

@@ -122,3 +122,16 @@ No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (
 - **60 Hz**: vuelven los parametros de la v2 (credito 0..2tp, guarda de cola < 3 pendientes): con < 4 la cola llena frenaba al juego en 30 reales.
 - **Contador**: `ORG = (3568, 24)` en overlay2.comp; en `lp_emit` los boxcopy de la caja 273x112 se redirigen de (48,48) a (3543,24) (`g_ovmove`, solo si se usa el contador nuevo; el de LPZ no se puede mover).
 - **Web**: `source/mihawk/web_page.html` (fuente) -> `tools/embed_web.py` -> `web_html.h`. Pestanas, barra de progreso mientras hay peticiones, timeout de 5 s con AbortController y reintento, indicador Live/Reconnecting/Offline; el servidor atiende hasta 5 conexiones por vuelta. **Menu del juego** (`menu_draw.h`): pestanas, tarjeta de opciones, deslizadores, altura de fila adaptable. Vista previa: compilar menu_draw.h a wasm32 (ver historial del proyecto).
+
+## 60 Hz + unlock v4, pestanas L1/R1, presets, sin clima/vignette
+- **Por que quedaba en 30 / 55-57**: el control por tiempo mide el intervalo entre reales, pero cuando sobra un generado la cola de la pantalla
+  frena al juego, el intervalo crece y el control pide aun mas generados (realimentacion positiva). Reproducido con un simulador
+  (cola FIFO de trocas, vblank 16,67 ms, 2 buffers reales + 1 del generado): "siempre generar" da 30 reales con cualquier GPU.
+- **v4 (blob.c)**: con 0 en cola genera si el intervalo medio > hasta-el-proximo-vblank + 1 tp + margen; con 1 en cola, si > ... + 2 tp; con 2+, nunca.
+  La fase sale de `sceVideoOutGetVblankStatus` (tsc del ultimo vblank). El margen se adapta: -tp/2 por cada vblank sin imagen nueva
+  (vblanks - trocas hechas desde el cuadro anterior), +tp/96 por cuadro (prioridad a los reales). Campos nuevos al final de mh_state.
+  Log cada 60 s: "60 Hz+unlock: ... generados, ... reales sin generado, ... vblanks sin imagen nueva, margen, intervalo medio".
+- **Pestanas**: L1/R1 apretado solo y soltado cambia de pagina (si se suma otro boton es un atajo y no cuenta).
+- **Presets**: 60 Hz (unlock, sin 120 Hz), 120 Hz (unlock + 120 Hz), Custom. El preset se deduce de lo que esta puesto (preset_guess).
+- **Clima / vignette**: fuera de boot3 y del menu; config.txt ya no los escribe.
+- **Filtro de color**: el interruptor (AC_COL) es la primera fila de la pagina Color.

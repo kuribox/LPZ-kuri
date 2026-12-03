@@ -62,31 +62,7 @@ static pid_t find_game(void) {
     if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
   free(buf); return found;
 }
-/* weather_fix: 0 = off, 1 = sempre, 2 = auto (PADRAO, unified): cede se o VI-Patch ja aplicou o seu clima v3 (ver vip_weather_v3) */
-static int read_weather_fix(void) {   /* (0004, danidomi) "weather_fix=0" no config deixa o clima para outro patch */
-  int v = 2; FILE *c = fopen("/data/lpz/config.txt", "r");
-  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "weather_fix=", 12)) v = atoi(l + 12); fclose(c); }
-  return v;
-}
-/* [unified] VI-Patch tem prioridade. Um sitio "marcador" do VI-Patch: se os bytes atuais sao diferentes do original do jogo,
- * alguem (o VI-Patch) ja o alterou e o LPZ nao disputa o mesmo dominio. Nao escreve nada. */
-struct vip_probe { uint32_t rva; uint8_t len; uint8_t orig[8]; };
-static const struct vip_probe VIP_WEATHER_V3[] = {   /* ref/VI-Patch/src/patches.h g6: gancho 0x151bf25 (cave do clima v3 em 0x8F6A400) */
-  {0x151bf25u, 7, {0x83,0x3d,0xd4,0x64,0xab,0x09,0x00}},
-};
-static int vip_probe_hit(pid_t pid, const struct vip_probe *p, int n) {   /* 1 = alterado por outro, 0 = original, -1 = nao deu para ler */
-  for (int i = 0; i < n; i++) {
-    uint8_t cur[8];
-    if (p[i].len > sizeof cur || kernel_proc_copyout(pid, BASE + p[i].rva, cur, p[i].len)) return -1;
-    if (memcmp(cur, p[i].orig, p[i].len)) return 1;
-  }
-  return 0;
-}
-static int read_no_vignette(void) {
-  int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
-  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "no_vignette=", 12)) v = atoi(l + 12); fclose(c); }
-  return v != 0;
-}
+/* [unified] clima (weather fix) y vignette: ya no los aplica Kuri - LPZ, son de VI-Patch */
 static int read_hdr_opt(void) {   /* com o HDR do PS5 ligado, roda no modo HDR experimental; "hdr_mode=0" no config faz o LPZ ficar de fora */
   int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "hdr_mode=", 9)) v = atoi(l + 9); fclose(c); }
@@ -195,21 +171,12 @@ static int try_patch(pid_t pid) {
 }
 /* Correcoes do jogo trazidas do FPS Unlocker (leomars32012-cyber) (PPSA38500 01.002.001), so as correcoes:
  *  close_fix   - CE-108255-1 ao fechar o jogo: pula a checagem sincrona SAVEDATAA00/SPACECHECK00.dat
- *  weather_fix - devolve a variacao de clima
+ * ([unified] weather_fix ya no: el clima es de VI-Patch)
  * Cada trecho so e escrito se estiver com os bytes originais; se ja estiver corrigido (pelo desbloqueador),
  * fica como esta. Grupo com bytes desconhecidos ou misturados: nao mexe. */
 struct fix_site { uint32_t rva; uint8_t len; uint8_t orig[20], patch[20]; };
 static const struct fix_site CLOSE_FIX[] = {
   {0x65742c0u, 7, {0x48,0x8d,0x9d,0x54,0xfe,0xff,0xff}, {0x31,0xdb,0xe9,0x49,0x04,0x00,0x00}},   /* lea rbx,[rbp-0x1ac] -> xor ebx,ebx; jmp */
-};
-static const struct fix_site WEATHER_FIX[] = {
-  {0x14e749fu, 4, {0x41,0x8b,0x0c,0x90}, {0x89,0xd1,0x66,0x90}},
-  {0x14e744du, 3, {0x8d,0x42,0xff}, {0x8d,0x42,0x72}},
-  {0x14e7445u, 4, {0x41,0x8b,0x04,0x90}, {0x89,0xd0,0x66,0x90}},
-  {0x14e7439u, 5, {0x4c,0x8b,0x44,0xfe,0x08}, {0x0f,0x1f,0x44,0x00,0x00}},
-  {0x14e7435u, 4, {0x41,0x89,0x57,0x08}, {0x0f,0x1f,0x40,0x00}},
-  {0x14e742cu, 6, {0x44,0x0f,0xb7,0x4c,0xfe,0x10}, {0x41,0xb9,0xb5,0x00,0x00,0x00}},
-  {0x14e7421u, 9, {0x48,0x8b,0x74,0xd6,0x08,0x48,0x8d,0x3c,0xbf}, {0x6b,0xc0,0x43,0x66,0x0f,0x1f,0x44,0x00,0x00}},
 };
 #ifdef LPZ_SKIP_INTRO
 /* (0028, so na build de teste: -DLPZ_SKIP_INTRO) pula o video do logo da Rockstar na abertura. "Skip intro logos" do
@@ -227,12 +194,6 @@ static const struct fix_site INTRO_FIX[] = {
 static const struct fix_site MB_FIX[] = {
   {0x4067792u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur: mov al,[rax+0x528] -> xor al,al */
   {0x64bbf36u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur (2o) */
-};
-/* vignette (bordas escurecidas ao dirigir/mirar): os 2 pontos achados pelo FPS Unlocker (leomars32012-cyber). Em HDR o escurecido fica
- * bem mais evidente. "no_vignette=0" no config do LPZ deixa como o jogo vem. */
-static const struct fix_site VIG_FIX[] = {
-  {0x00a722afu, 6, {0x0f,0x85,0xa3,0x00,0x00,0x00}, {0xe9,0xa4,0x00,0x00,0x00,0x90}},
-  {0x00a724cdu, 6, {0x0f,0x85,0x30,0x01,0x00,0x00}, {0xe9,0x31,0x01,0x00,0x00,0x90}},
 };
 /* modo Performance (padrao; menu: Graphics): sombras e volumetricos mais leves. Native: como o jogo vem */
 static const struct fix_site GFX_FIX[] = {
@@ -313,18 +274,8 @@ int main(void) {
 #ifdef LPZ_SKIP_INTRO
     apply_fix_group(pid, INTRO_FIX, 2, "pular a intro (build de teste)");
 #endif
-    { int wf = read_weather_fix();
-      if (wf == 2 && (vi_on("Weather fix") || vi_on("Weather fix Classic"))) {
-        fprintf(g_log, "weather_fix: auto, VI-Patch (\"weather fix\" em vipatch.txt) se encarga: LPZ cede\n"); wf = 0; }
-      else if (wf == 2) { int hit = vip_probe_hit(pid, VIP_WEATHER_V3, 1);
-        fprintf(g_log, "weather_fix: auto, VI-Patch clima v3 %s\n", hit == 1 ? "detectado: LPZ cede" : hit == 0 ? "ausente: LPZ aplica" : "ilegivel: LPZ cede por seguranca");
-        wf = hit == 0; }
-      if (wf) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
-      else if (read_weather_fix() == 0) fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n"); }
     apply_fix_group(pid, MB_FIX, 2, "motion blur");
-    if (vi_on("No Vignette")) fprintf(g_log, "vignette: VI-Patch (No Vignette) se encarga: LPZ cede\n");
-    else if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
-    else fprintf(g_log, "vignette: como o jogo vem (no_vignette=0)\n");
+    fprintf(g_log, "clima y vignette: no los toca Kuri - LPZ (activalos en VI-Patch si los quieres)\n");
     if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
     else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
     int pct = read_res_pct(); build_res_fix(pct);

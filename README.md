@@ -28,7 +28,7 @@ It is a derivative work of [LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen
 
 VI-Patch is a separate payload and is **not bundled and not modified**. The goal is that you keep all of its patches enabled.
 
-- One owner per domain (FPS cap, resolution, weather, close fix, 120 Hz). Where both payloads touch the same site, VI-Patch wins at runtime and this payload yields.
+- One owner per domain (FPS cap, resolution, close fix, 120 Hz). Weather fix and vignette removal are **not** part of this mod any more: use VI-Patch for them. Where both payloads touch the same site, VI-Patch wins at runtime and this payload yields.
 - The payload's code lives in the tail of the game's own `.eh_frame` (made executable at runtime), its state is at RVA `0xDC86000` and the third-buffer routine was relocated, so none of it uses memory that VI-Patch reserves. `tools/check_regions.py` compares the used regions against VI-Patch's maps and fails the build on any overlap.
 - Resolution is restored if another patch changes it; with resolution "Off" this payload does not touch it.
 
@@ -42,9 +42,11 @@ Details: `docs/ARCHITECTURE.md` and `docs/overlaps.md`.
 | FPS unlock (timer / frame-lock globals, 1/3000 s, requested frame lock), HDMI 120 Hz request | **gk-lpz** (gangouskhan), from **HSgod**'s FPS Unlocker; HDMI 120 Hz method originally by **illusionyy** |
 | Code moved to `.eh_frame`, state relocation, region checks, shared-site policy | this project |
 | Unlock and 120 Hz as independent options | this project |
-| 60 Hz unlock: dynamic generation to fill the refresh rate | this project *(untested)* |
+| 60 Hz unlock: a generated frame is inserted only when the screen would otherwise repeat a frame (decided from the flip queue and the vblank phase, self-correcting from the vblanks that actually missed a new image) | this project *(untested)* |
 | Resolution Off / 50 / 55 / 60 | this project |
-| Weather fix on by default | this project |
+| Presets 60 Hz / 120 Hz / Custom (60 Hz = unlock + fill to 60; 120 Hz = unlock + 120 Hz output; both with the light image fixes) | this project |
+| Weather fix and vignette patches removed (left to VI-Patch) | this project |
+| Tabbed in-game menu (L1 / R1 switch tabs) | this project |
 | Master on/off switch, hot reload | this project |
 | Image filter (sharpen, color, FSR RCAS option) | this project; RCAS is from AMD FidelityFX FSR 1 (MIT) |
 | Discreet FPS counter with CPU / SoC temperatures | this project (replaces LPZ's counter, which is kept as a fallback if the new one does not fit) |

@@ -76,6 +76,9 @@ struct mh_state {
   uint64_t fn_rate_game;                 /* (0009) sceVideoOutSetFlipRate original (o jogo chama pelo blob) */
   uint32_t game_rate_calls, game_rate_held; int32_t game_rate_last, unlock60; int64_t u60_acc; uint64_t u60_tpf;   /* [unified] unlock60 = 1: pantalla a 60 Hz con desbloqueo (lo pone el injector): no esperar a la cola, solo generar si hay sitio */   /* pedidos do jogo; segurados em 60 Hz; ultimo valor */
   uint8_t ui[MH_UI_BYTES];               /* copiado para va + MH_OFF_UI a cada quadro */
+  /* [unified] 60 Hz + desbloqueo, control por la pantalla: u60_ema = intervalo medio entre cuadros reales (rdtsc); u60_acc = margen adaptativo;
+   * u60_vb/u60_fc = vblanks y trocas vistos en el cuadro anterior; u60_starve = vblanks sin imagen nueva; u60_gens/u60_reals = contadores para el log */
+  int64_t u60_ema; uint64_t u60_vb, u60_fc; uint32_t u60_starve, u60_gens, u60_reals, u60_skipq;
 };
 #define MH_STG_SIZE 0x100000ULL
 #define MH_DBL_SLOT 0x10000ULL
