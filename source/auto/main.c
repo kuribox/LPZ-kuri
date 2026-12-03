@@ -238,7 +238,15 @@ int main(void) {
       notify("Kuri - LPZ: third buffer missing, frame generation not started");
     }
     /* 3. espera o jogo fechar */
-    while (find_game() == pid) { idle(2); if (!g_web_want && cfg_payload_off()) g_web_want = 1; }   /* [unified] apagado desde la web con el juego abierto: el injector se retira y la pagina vuelve al launcher */
+    while (find_game() == pid) { idle(2); if (!g_web_want && cfg_payload_off() && !replace_pending()) g_web_want = 1;
+      if (!access("/data/lpz/reload.req", F_OK)) {   /* [unified] "Reload" de la pagina web: el injector se retira (replace.req) y se vuelve a lanzar sin tocar el archivo de configuracion */
+        remove("/data/lpz/reload.req"); logf2("recarga pedida desde la web");
+        FILE *rq = fopen("/data/lpz/replace.req", "w"); if (rq) { fprintf(rq, "%d\n", getpid()); fclose(rq); }
+        for (int w = 0; w < 10; w++) idle(1);
+        remove("/data/lpz/replace.req"); remove("/data/lpz/fx_em_teste"); remove("/data/lpz/modo_em_teste");
+        if (ok && find_game() == pid && !cfg_payload_off()) { g_web_want = 0; web_close(); r = launch(elf_mihawk, elf_mihawk_end); snprintf(line, sizeof line, "recarga: injector lanzado de nuevo rc=%d", r); logf2(line); }
+        else g_web_want = 1;
+      } }   /* [unified] apagado desde la web con el juego abierto: el injector se retira y la pagina vuelve al launcher */
     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
     g_web_want = 1;
     idle(2);

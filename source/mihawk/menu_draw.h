@@ -21,7 +21,7 @@ struct md_row {
   const char *label, *value;      /* HEADER: label = subtitulo, value = versao. PRESET: label = nome, bar_n/bar_k = pontos.
                                    * FOOTER: label = "Close"/"Back", value = texto a direita. GAP: bar_n = altura */
 };
-struct md_view { int n; struct md_row r[24]; };
+struct md_view { int n; int page; struct md_row r[24]; };   /* [unified] page: pestana activa (0 Main, 1 Settings, 2 Filter, 3 Color) */
 
 /* ---------- pixels (pre-multiplicado, empacotado R | G<<8 | B<<16 | A<<24) ---------- */
 static uint32_t *g_md_buf; static int g_md_w, g_md_h;
@@ -94,109 +94,146 @@ static int md_text(const struct mf_font *f, int x, int y, const char *s, int ali
 /* linha de base para um texto centrado verticalmente em yc */
 static int md_base(const struct mf_font *f, int yc) { return yc + (f->ascent - f->descent) / 2 - f->descent / 6; }
 
-/* ---------- cores ---------- */
-#define C_WHITE 0.957f, 0.965f, 0.980f
-#define C_TXT   0.870f, 0.886f, 0.918f
-#define C_DIM   0.541f, 0.580f, 0.651f
-#define C_FAINT 0.376f, 0.408f, 0.471f
-#define C_ACC   0.282f, 0.627f, 1.000f
-#define C_ACC_D 0.157f, 0.361f, 0.667f
-#define C_GREEN 0.251f, 0.839f, 0.471f
-#define C_OFF   0.259f, 0.282f, 0.337f
-#define C_WARN  1.000f, 0.700f, 0.300f
+/* ---------- cores (tema naranja de Kuri - LPZ) ---------- */
+#define C_WHITE 0.965f, 0.950f, 0.930f
+#define C_TXT   0.900f, 0.870f, 0.840f
+#define C_DIM   0.620f, 0.570f, 0.520f
+#define C_FAINT 0.430f, 0.385f, 0.345f
+#define C_ACC   0.980f, 0.520f, 0.140f
+#define C_ACC_D 0.470f, 0.230f, 0.060f
+#define C_GREEN 0.980f, 0.520f, 0.140f
+#define C_OFF   0.300f, 0.250f, 0.210f
+#define C_WARN  1.000f, 0.780f, 0.350f
+#define C_DARK  0.105f, 0.060f, 0.020f
+#define C_PANEL 0.066f, 0.052f, 0.042f
+#define C_CARD  0.108f, 0.084f, 0.066f
+#define C_CHIP  0.170f, 0.130f, 0.100f
+#define C_LINE  0.200f, 0.160f, 0.125f
 
 static void md_toggle(int xr, int yc, int on) {
-  int w = 112, h = 58;
-  if (on) md_rrect(xr - w, yc - h / 2, xr, yc + h / 2, h / 2, C_GREEN, 1); else md_rrect(xr - w, yc - h / 2, xr, yc + h / 2, h / 2, C_OFF, 1);
+  int w = 92, h = 46;
+  if (on) md_rrect(xr - w, yc - h / 2, xr, yc + h / 2, h / 2, C_ACC, 1); else md_rrect(xr - w, yc - h / 2, xr, yc + h / 2, h / 2, C_OFF, 1);
   float kx = on ? xr - h / 2 : xr - w + h / 2;
-  md_rrect(kx - 23, yc - 23, kx + 23, yc + 23, 23, 1, 1, 1, 1);
+  md_rrect(kx - 16, yc - 16, kx + 16, yc + 16, 16, on ? 1.0f : 0.80f, on ? 0.97f : 0.76f, on ? 0.93f : 0.72f, 1);
 }
-static void md_focus(float x0, float y0, float x1, float y1, float rad) { md_rrect_stroke(x0, y0, x1, y1, rad, 5, 1, 1, 1, 0.92f); }
 static void md_chevron(float x, float yc, int dir, float r, float g, float b, float a) {   /* dir: +1 ">" , -1 "<" */
-  md_line(x - 7 * dir, yc - 15, x + 7 * dir, yc, 6, r, g, b, a); md_line(x + 7 * dir, yc, x - 7 * dir, yc + 15, 6, r, g, b, a);
+  md_line(x - 6 * dir, yc - 13, x + 6 * dir, yc, 5, r, g, b, a); md_line(x + 6 * dir, yc, x - 6 * dir, yc + 13, 5, r, g, b, a);
 }
-static void md_key(int x, int y, int cross) {   /* botao do controle: X ou circulo, dentro de um circulo */
-  md_rrect_stroke(x, y, x + 52, y + 52, 26, 4, 0.82f, 0.84f, 0.87f, 1);
+static void md_key(int x, int y, int cross) {   /* boton del mando: X o circulo, dentro de un circulo */
+  md_rrect_stroke(x, y, x + 52, y + 52, 26, 4, 0.82f, 0.78f, 0.74f, 1);
   if (cross) { md_line(x + 18, y + 18, x + 34, y + 34, 5, C_WHITE, 1); md_line(x + 34, y + 18, x + 18, y + 34, 5, C_WHITE, 1); }
   else md_rrect_stroke(x + 15, y + 15, x + 37, y + 37, 11, 4, C_WHITE, 1);
 }
-static void md_segs(int right, int yc, int n, int k, int w) {
-  for (int i = 0; i < n; i++) {
-    int sx = right - (n - i) * (w + 12);
-    if (i <= k) md_rrect(sx, yc - 7, sx + w, yc + 7, 7, C_ACC, 1); else md_rrect(sx, yc - 7, sx + w, yc + 7, 7, C_OFF, 1);
-  }
+/* deslizador continuo: n pasos, k encendido (k < 0 = apagado) */
+static void md_slider(int right, int yc, int n, int k) {
+  int w = 230; float x0 = (float)(right - w);
+  md_rrect(x0, yc - 5, x0 + w, yc + 5, 5, C_OFF, 1);
+  float fr = (k < 0 || n <= 0) ? 0.0f : (float)(k + 1) / (float)n; if (fr > 1.0f) fr = 1.0f;
+  float kx = x0 + 8 + (w - 16) * fr;
+  if (fr > 0) md_rrect(x0, yc - 5, kx, yc + 5, 5, C_ACC, 1);
+  md_rrect(kx - 11, yc - 11, kx + 11, yc + 11, 11, C_WHITE, 1);
 }
-/* altura de cada tipo de linha */
+static int g_md_rh = 100;   /* altura de cada fila de opcion: se ajusta para que la pagina quepa */
+static int md_is_opt(int k) { return k == MD_TOGGLE || k == MD_VALUE || k == MD_ACTION || k == MD_LINK; }
 static int md_row_h(const struct md_row *r) {
   switch (r->kind) {
-    case MD_HEADER: return r->on ? 130 : 230;   /* (0026) on = cabecalho baixo (paginas internas) */ case MD_SECTION: return 64; case MD_PRESET: return 200; case MD_DESC: return 48;
-    case MD_HELP: return 64; case MD_FOOTER: return 110; case MD_GAP: return r->bar_n; default: return g_md_compact ? 80 : 100;
+    case MD_HEADER: return 240; case MD_SECTION: return 64; case MD_PRESET: return 210; case MD_DESC: return 46;
+    case MD_HELP: return 54; case MD_FOOTER: return 104; case MD_GAP: return r->bar_n; default: return g_md_rh;
   }
 }
+static const char *const MD_TABS[4] = {"Main", "Settings", "Filter", "Color"};
 /* desenha a vista inteira; devolve a altura usada da imagem (painel + margens) */
 static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
   g_md_buf = buf; g_md_w = w; g_md_h = h;
-  g_md_compact = 0;   /* (0025) pagina que nao cabe: linhas de opcao com 88 px */
+  int fixed = 0, nopt = 0;
+  for (int i = 0; i < v->n; i++) { if (md_is_opt(v->r[i].kind)) nopt++; else { g_md_rh = 100; fixed += md_row_h(&v->r[i]); } }
+  { int avail = h - 2 * MD_MARGIN - 56 - fixed; g_md_rh = nopt ? avail / nopt : 100; if (g_md_rh > 100) g_md_rh = 100; if (g_md_rh < 54) g_md_rh = 54; }
+  g_md_compact = g_md_rh < 100;
   int ph = 0; for (int i = 0; i < v->n; i++) ph += md_row_h(&v->r[i]);
-  if (ph + 70 > h - 2 * MD_MARGIN) { g_md_compact = 1; ph = 0; for (int i = 0; i < v->n; i++) ph += md_row_h(&v->r[i]); }
-  ph += 70;                                                   /* folga embaixo */
+  ph += 56;
   if (ph > h - 2 * MD_MARGIN) ph = h - 2 * MD_MARGIN;
   float X0 = MD_MARGIN, Y0 = MD_MARGIN, X1 = X0 + MD_PW, Y1 = Y0 + ph;
-  /* (0031) o fundo (sombra, painel, brilho, borda) so muda com a altura da pagina: desenha uma vez e copia */
+  /* el fondo (sombra, panel, brillo, borde) solo cambia con la altura de la pagina: se dibuja una vez y se copia */
   static uint32_t base[MD_OW * MD_OH_MAX]; static int base_ph = -1;
   int cache = w == MD_OW && h == MD_OH_MAX;
   if (cache && base_ph == ph) memcpy(buf, base, sizeof base);
   else {
-  memset(buf, 0, (size_t)w * h * 4);
-  md_shadow(X0 + 8, Y0 + 24, X1 + 8, Y1 + 24, 52, 50, 0.55f);
-  md_rrect(X0, Y0, X1, Y1, 52, 0.047f, 0.059f, 0.094f, 0.95f);   /* painel */
-  for (int y = (int)Y0; y < (int)Y0 + 300; y++)               /* brilho suave no topo */
-    for (int x = (int)X0; x < (int)X1; x++) if (md_sd_rrect(x + 0.5f, y + 0.5f, X0, Y0, X1, Y1, 52) < 0) md_px(x, y, 0.24f, 0.39f, 0.71f, 0.10f * (1.0f - (y - Y0) / 300.0f));
-  md_rrect_stroke(X0, Y0, X1, Y1, 52, 3, 1, 1, 1, 0.13f);
-  if (cache) { memcpy(base, buf, sizeof base); base_ph = ph; }
+    memset(buf, 0, (size_t)w * h * 4);
+    md_shadow(X0 + 6, Y0 + 18, X1 + 6, Y1 + 18, 40, 44, 0.60f);
+    md_rrect(X0, Y0, X1, Y1, 40, C_PANEL, 0.965f);
+    for (int y = (int)Y0; y < (int)Y0 + 260; y++)              /* brillo naranja en la parte de arriba */
+      for (int x = (int)X0; x < (int)X1; x++) if (md_sd_rrect(x + 0.5f, y + 0.5f, X0, Y0, X1, Y1, 40) < 0) md_px(x, y, C_ACC, 0.13f * (1.0f - (y - Y0) / 260.0f));
+    md_rrect_stroke(X0, Y0, X1, Y1, 40, 3, C_ACC, 0.30f);
+    if (cache) { memcpy(base, buf, sizeof base); base_ph = ph; }
   }
-  int x = (int)X0 + MD_PAD, xr = (int)X1 - MD_PAD, y = (int)Y0 + 40;
+  int x = (int)X0 + MD_PAD, xr = (int)X1 - MD_PAD, y = (int)Y0 + 36;
+  int cx0 = (int)X0 + 40, cx1 = (int)X1 - 40;                   /* tarjeta de opciones */
   for (int i = 0; i < v->n; i++) {
     const struct md_row *r = &v->r[i]; int rh = md_row_h(r), yc = y + rh / 2;
+    int first = md_is_opt(r->kind) && (i == 0 || !md_is_opt(v->r[i - 1].kind));
+    int last = md_is_opt(r->kind) && (i == v->n - 1 || !md_is_opt(v->r[i + 1].kind));
+    if (first) {   /* tarjeta: se calcula hasta la ultima fila de la tanda */
+      int hh = 0; for (int j = i; j < v->n && md_is_opt(v->r[j].kind); j++) hh += md_row_h(&v->r[j]);
+      md_rrect(cx0, y + 4, cx1, y + hh - 4, 28, C_CARD, 1);
+    }
     switch (r->kind) {
     case MD_HEADER: {
-      int tx = x + md_text(&F_TITLE_B, x, y + 92, "Kuri - LPZ", 0, C_ACC, 1) + 18;
-      if (r->on && r->label) md_text(&F_TITLE_S, tx, y + 92, r->label, 0, C_WHITE, 1);   /* [unified] pagina interna: "Kuri - LPZ  More settings" */   /* (0026) pagina interna: "LPZ More settings" */
+      /* marca: cuadrado naranja con una K, "Kuri" blanco y "LPZ" naranja; a la derecha la version */
+      md_rrect(x, y, x + 88, y + 88, 24, C_ACC, 1);
+      md_text(&F_TITLE_B, x + 44, md_base(&F_TITLE_B, y + 44), "K", 2, C_DARK, 1);
+      int tx = x + 112; tx += md_text(&F_TITLE_B, tx, y + 46, "Kuri", 0, C_WHITE, 1) + 14; md_text(&F_TITLE_B, tx, y + 46, "LPZ", 0, C_ACC, 1);
+      if (r->label && !r->on) md_text(&F_DESC, x + 112, y + 86, r->label, 0, C_DIM, 1);
+      else if (r->label) md_text(&F_DESC, x + 112, y + 86, r->label, 0, C_DIM, 1);
       if (r->value) {
-        int vw = md_text_w(&F_VER, r->value) + 48;
-        md_rrect(xr - vw, y + 36, xr, y + 92, 28, C_ACC, 0.28f); md_rrect_stroke(xr - vw, y + 36, xr, y + 92, 28, 2, C_ACC, 0.75f);
-        md_text(&F_VER, xr - vw / 2, y + 75, r->value, 2, C_WHITE, 1);
+        int vw = md_text_w(&F_VER, r->value) + 44;
+        md_rrect(xr - vw, y + 10, xr, y + 62, 26, C_CHIP, 1); md_rrect_stroke(xr - vw, y + 10, xr, y + 62, 26, 2, C_ACC, 0.55f);
+        md_text(&F_VER, xr - vw / 2, y + 44, r->value, 2, C_ACC, 1);
       }
-      if (r->label && !r->on) md_text(&F_DESC, x, y + 150, r->label, 0, C_DIM, 1);
+      /* pestanas */
+      int ty = y + 110, th = 76, tw = (xr - x) / 4;
+      md_rrect(x, ty, xr, ty + th, 39, C_CHIP, 1);
+      for (int t = 0; t < 4; t++) {
+        int tx0 = x + t * tw, act = t == v->page;
+        if (act) md_rrect(tx0 + 5, ty + 5, tx0 + tw - 5, ty + th - 5, 34, C_ACC, 1);
+        md_text(&F_LABEL, tx0 + tw / 2, md_base(&F_LABEL, ty + th / 2), MD_TABS[t], 2, act ? 0.105f : 0.62f, act ? 0.060f : 0.57f, act ? 0.020f : 0.52f, 1);
+      }
     } break;
-    case MD_SECTION: md_text(&F_SMALL, x, yc + 10, r->label, 0, C_FAINT, 1); break;
+    case MD_SECTION: md_text(&F_SMALL, x, yc + 10, r->label, 0, C_ACC, 1); break;
     case MD_TOGGLE: case MD_VALUE: case MD_ACTION: case MD_LINK: {
-      if (r->sel) { int hh = g_md_compact ? 38 : 46; md_rrect(x - 30, yc - hh, xr + 30, yc + hh, 30, C_ACC, 0.22f); md_focus(x - 30, yc - hh, xr + 30, yc + hh, 30); }
-      md_text(&F_LABEL, x, md_base(&F_LABEL, yc), r->label, 0, C_WHITE, 1);
-      int vr = xr;
+      if (r->sel) { md_rrect(cx0 + 8, y + 10, cx1 - 8, y + rh - 10, 22, C_ACC, 0.20f); md_rrect(cx0 + 8, y + 22, cx0 + 16, y + rh - 22, 4, C_ACC, 1); }
+      if (!last) md_line((float)x, (float)(y + rh), (float)xr, (float)(y + rh), 2, C_LINE, 1);
+      if (r->kind == MD_ACTION) {
+        if (r->warn) md_rrect(cx0 + 8, y + 10, cx1 - 8, y + rh - 10, 22, C_ACC, r->sel ? 0.55f : 0.38f);
+        { int hi = r->sel || r->warn; md_text(&F_LABEL, x, md_base(&F_LABEL, yc), r->label, 0, hi ? 1.0f : 0.98f, hi ? 1.0f : 0.52f, hi ? 1.0f : 0.14f, 1.0f); }
+        md_chevron(xr - 8, yc, 1, C_ACC, 1);
+        break;
+      }
+      md_text(&F_LABEL, x, md_base(&F_LABEL, yc), r->label, 0, r->sel ? 1.0f : 0.90f, r->sel ? 1.0f : 0.87f, r->sel ? 1.0f : 0.84f, 1.0f);
       if (r->kind == MD_TOGGLE) md_toggle(xr, yc, r->on);
-      else if (r->kind == MD_LINK) md_chevron(xr - 10, yc, 1, C_DIM, 1);
+      else if (r->kind == MD_LINK) md_chevron(xr - 8, yc, 1, C_ACC, 1);
       else if (r->kind == MD_VALUE && r->value) {
-        if (r->sel) { md_chevron(xr - 8, yc, 1, C_WHITE, 1); vr = xr - 40; }
-        int vw;
-        if (r->warn) vw = md_text(&F_VALUE, vr, md_base(&F_VALUE, yc), r->value, 1, C_WARN, 1);
-        else if (r->dim_value) vw = md_text(&F_VALUE, vr, md_base(&F_VALUE, yc), r->value, 1, C_DIM, 1);
-        else vw = md_text(&F_VALUE, vr, md_base(&F_VALUE, yc), r->value, 1, C_TXT, 1);
-        if (r->sel) md_chevron(vr - vw - 30, yc, -1, C_WHITE, 1);
-        if (r->bar_n > 0) md_segs(vr - vw - (r->sel ? 70 : 34), yc, r->bar_n, r->bar_k, r->bar_n > 4 ? 34 : 70);
+        int vw = md_text_w(&F_VALUE, r->value), pad = 26, ch = 52, vr = xr;
+        int cw = vw + 2 * pad + (r->sel ? 56 : 0);
+        md_rrect(vr - cw, yc - ch / 2, vr, yc + ch / 2, ch / 2, C_CHIP, 1);
+        int tcx = vr - cw / 2;
+        if (r->sel) { md_chevron(vr - cw + 26, yc, -1, C_ACC, 1); md_chevron(vr - 26, yc, 1, C_ACC, 1); }
+        if (r->warn) md_text(&F_VALUE, tcx, md_base(&F_VALUE, yc), r->value, 2, C_WARN, 1);
+        else if (r->dim_value) md_text(&F_VALUE, tcx, md_base(&F_VALUE, yc), r->value, 2, C_DIM, 1);
+        else md_text(&F_VALUE, tcx, md_base(&F_VALUE, yc), r->value, 2, C_WHITE, 1);
+        if (r->bar_n > 0) md_slider(vr - cw - 28, yc, r->bar_n, r->bar_k);
       }
     } break;
     case MD_PRESET: {
-      int ch = 130, py = y + 10;
-      md_rrect(x, py, xr, py + ch, 34, C_ACC_D, 1);
-      if (r->sel) md_focus(x - 8, py - 8, xr + 8, py + ch + 8, 40);
+      int ch = 124, py = y + 14;
+      md_rrect(x - 10, py, xr + 10, py + ch, 30, C_ACC_D, 1);
+      if (r->sel) md_rrect_stroke(x - 10, py, xr + 10, py + ch, 30, 5, C_ACC, 1);
       md_text(&F_BIG, (x + xr) / 2, md_base(&F_BIG, py + ch / 2), r->label, 2, C_WHITE, 1);
-      md_chevron(x + 44, py + ch / 2, -1, C_WHITE, r->sel ? 1.0f : 0.55f);
-      md_chevron(xr - 44, py + ch / 2, 1, C_WHITE, r->sel ? 1.0f : 0.55f);
-      int n = r->bar_n, k = r->bar_k, cx0 = (x + xr) / 2 - (n - 1) * 18;
+      md_chevron(x + 40, py + ch / 2, -1, C_WHITE, r->sel ? 1.0f : 0.55f);
+      md_chevron(xr - 40, py + ch / 2, 1, C_WHITE, r->sel ? 1.0f : 0.55f);
+      int n = r->bar_n, k = r->bar_k, cx = (x + xr) / 2 - (n - 1) * 18;
       for (int j = 0; j < n; j++) {
-        float rr = j == k ? 9 : 7, cxj = cx0 + j * 36, cy = py + ch + 34;
-        if (j == k) md_rrect(cxj - rr, cy - rr, cxj + rr, cy + rr, rr, C_ACC, 1); else md_rrect(cxj - rr, cy - rr, cxj + rr, cy + rr, rr, 0.35f, 0.38f, 0.44f, 1);
+        float rr = j == k ? 9 : 6, cxj = cx + j * 36, cy = py + ch + 40;
+        if (j == k) md_rrect(cxj - rr, cy - rr, cxj + rr, cy + rr, rr, C_ACC, 1); else md_rrect(cxj - rr, cy - rr, cxj + rr, cy + rr, rr, C_OFF, 1);
       }
     } break;
     case MD_DESC: md_text(&F_DESC, x, md_base(&F_DESC, yc), r->label, 0, C_DIM, 1); break;
@@ -205,7 +242,8 @@ static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
       else md_text(&F_KEYS, x, md_base(&F_KEYS, yc), r->label, 0, C_DIM, 1);
       break;
     case MD_FOOTER: {
-      int ky = (int)Y1 - 120, kx = x;
+      int ky = (int)Y1 - 92, kx = x;
+      md_line((float)x, (float)(ky - 16), (float)xr, (float)(ky - 16), 2, C_LINE, 1);
       md_key(kx, ky, 1); kx += 70; kx += md_text(&F_KEYS, kx, md_base(&F_KEYS, ky + 26), "Select", 0, C_DIM, 1) + 54;
       md_key(kx, ky, 0); kx += 70; md_text(&F_KEYS, kx, md_base(&F_KEYS, ky + 26), r->label ? r->label : "Close", 0, C_DIM, 1);
       if (r->value) md_text(&F_KEYS, xr, md_base(&F_KEYS, ky + 26), r->value, 1, C_FAINT, 1);

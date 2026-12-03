@@ -99,8 +99,9 @@ static int lpz_copyout(pid_t pid, intptr_t a, void *b, size_t n) {
 }
 #define kernel_proc_copyin lpz_copyin
 #define kernel_proc_copyout lpz_copyout
-#include "menu_logic.h"
 #define WEB_IN_GAME 1
+#include "menu_logic.h"
+#include "../shared/payload_off.h"   /* [unified] replace_pending(): relevo de un launcher nuevo */
 #include "web_menu.h"   /* (v1.2.1) o menu no navegador: http://<IP do PS5>:7979, muda na hora */
 static pid_t g_web_pid;
 static void web_before(void) {}
@@ -560,7 +561,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
   static uint32_t ovk[sizeof OV2_CODE / 4 > sizeof OVK_CODE / 4 ? sizeof OV2_CODE / 4 : sizeof OVK_CODE / 4];
   const uint32_t *ovc = OV2_CODE; unsigned ovlen = sizeof OV2_CODE; const uint16_t *ovhi = OV2_HI; unsigned ovhin = sizeof OV2_HI / 2; g_ovk_r1 = OV2_R1; g_ovk_r2 = OV2_R2;
-  g_ovk = -1;
+  g_ovk = -1; g_ovmove = 0;
   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
   if (g_ovk >= 0) {
     uint64_t a = (g_lp->off_ui + 4096 + FONT_LEN + 255) & ~255ULL, lim = g_lp->off_images;
@@ -572,7 +573,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     if (a + ovlen <= lim) {
       memcpy(ovk, ovc, ovlen);
       for (unsigned j = 0; j < ovhin; j++) ovk[ovhi[j]] = (ovk[ovhi[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
-      g_ovk_off = a; g_ovk_len = ovlen;
+      g_ovk_off = a; g_ovk_len = ovlen; g_ovmove = ovc == OV2_CODE;
     } else g_ovk = -1;
   }
   fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? (ovc == OV2_CODE ? "discreto (con temperaturas)" : "novo de LPZ (el discreto no cabe junto al Guard y al filtro)") : "o do pacote (sem espaco para o novo)");
@@ -1024,7 +1025,7 @@ int main(void) {
 #endif
   settings_load(); player_id_load();
   if (g_payload_off) { notify("Kuri - LPZ: payload is OFF (master switch in the web page). Nothing was started"); return 0; }   /* [unified] */
-  if (!access("/data/lpz/fx_em_teste", F_OK)) { remove("/data/lpz/fx_em_teste"); if (g_fx.on) { g_fx.on = 0; settings_save(); notify("Kuri - LPZ: the image filter did not finish mounting last time - turned off"); } }   /* [unified] */
+  if (!access("/data/lpz/fx_em_teste", F_OK)) { remove("/data/lpz/fx_em_teste"); if (g_fx.on) { g_fx.on = 0; g_fb_fx = 1; susp_save(); notify("Kuri - LPZ: ERROR - the image filter did not finish mounting last time. Suspended (settings kept). Use Reload on the web page"); } }   /* [unified] */
   if (!access(MODE_GUARD, F_OK)) {                     /* a ultima montagem de modo nao chegou aos 15 s: caiu */
     FILE *gm = fopen(MODE_GUARD, "r"); int bad = -1; if (gm) { if (fscanf(gm, "%d", &bad) != 1) bad = -1; fclose(gm); }
     remove(MODE_GUARD);
@@ -1033,8 +1034,8 @@ int main(void) {
      * e ficava gravado para sempre (sem a correcao da personagem; visto em varios reports da v1.2). */
     g_guard_msg = bad;
     if (bad != 9 && g_set.modo != 7) {
-      g_set.modo = 7; g_set.fluxo = 0; g_modo_saved = g_set.modo; g_fluxo_saved = 0; settings_save();
-      notify("Kuri - LPZ: Lossless stopped early last time - switched back to MihawkGen");
+      g_set.modo = 7; g_set.fluxo = 0; g_fb_modo = 1; susp_save();   /* solo esta sesion: el archivo de configuracion sigue diciendo Lossless */
+      notify("Kuri - LPZ: ERROR - Lossless stopped early last time. Using MihawkGen for now (settings kept). Use Reload on the web page");
     }
   }
   fprintf(f, "pacote do Lossless (/data/lpz/lossless.pack): %s\n", g_pack_msg);
@@ -1219,7 +1220,7 @@ int main(void) {
       if (g_web < 0 && t % 2 == 0) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
-        if (g_payload_off) { fprintf(f, "interruptor general APAGADO desde la web: desmontando\n"); goto payload_off_exit; }   /* [unified] */
+        if (g_payload_off || (q % 10 == 0 && replace_pending())) { fprintf(f, "interruptor general APAGADO / relevo o recarga: desmontando\n"); goto payload_off_exit; }   /* [unified] */
         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
         if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
           int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
@@ -1295,11 +1296,11 @@ int main(void) {
         fprintf(f, "filtro de imagen: modo %d -> %d: remontando el pipe\n", g_fx_mount_want, fx_want_mode());
         guard_set(s.pipe_kind); notify("Kuri - LPZ: applying the image filter, one moment...");
         int r = pipe_switch(pid, f, &s, s.pipe_kind);
-        notify(r ? "Kuri - LPZ: image filter ready" : "Kuri - LPZ: image filter failed, turning it off");
-        if (!r) { g_fx.on = 0; settings_save(); pipe_switch(pid, f, &s, s.pipe_kind); }
+        notify(r ? "Kuri - LPZ: image filter ready" : "Kuri - LPZ: ERROR - the image filter failed. Suspended (settings kept). Use Reload on the web page");
+        if (!r) { g_fx.on = 0; g_fb_fx = 1; susp_save(); pipe_switch(pid, f, &s, s.pipe_kind); }
         ui_push(pid); RD(); t_switch = t; gen_switch = s.gen_frames;
       }
-      if ((g_modo_saved != g_set.modo || g_fluxo_saved != g_set.fluxo) && want_kind() == s.pipe_kind && t - t_switch >= 10 && s.gen_frames > gen_switch + 200) {
+      if (!g_fb_modo && (g_modo_saved != g_set.modo || g_fluxo_saved != g_set.fluxo) && want_kind() == s.pipe_kind && t - t_switch >= 10 && s.gen_frames > gen_switch + 200) {
         g_modo_saved = g_set.modo; g_fluxo_saved = g_set.fluxo; settings_save(); fprintf(f, "modo %d confirmado e gravado\n", g_set.modo);
       }
       if (g_guard_on && t - g_guard_t >= 15 && s.stage == 5 && s.gen_frames + s.solo_frames > g_guard_frames + 300) { remove(MODE_GUARD); remove("/data/lpz/fx_em_teste"); g_guard_on = 0; fprintf(f, "protecao: modo %u ok\n", s.pipe_kind); }

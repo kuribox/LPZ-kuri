@@ -8,7 +8,8 @@ cd "$ROOT"
 python tools/gen_vi_guard.py
 python tools/check_regions.py            # exit 1 si algo nuestro pisa un parche de VI-Patch o VI-Patch toca el .eh_frame del juego
 python tools/check_fx.py                # fx_k.h (filtro de imagen): ABI y cargas de descriptores como espera el injector
-python tools/check_web.py               # el JS de la pagina web (web_menu.h) compila
+python tools/embed_web.py                # web_page.html -> web_html.h
+python tools/check_web_page.py           # el JS de la pagina web compila y sus botones funcionan
 python tools/check_shared_sites.py       # los sitios que escriben LPZ y VI-Patch a la vez tienen que llevar los mismos bytes
 python tools/verify_reloc.py             # aritmetica de reubicacion de la rutina del 3er buffer
 python tools/verify_f120.py              # idem para la cueva de negociacion 120 Hz (rip-relativos a status/simbolos)

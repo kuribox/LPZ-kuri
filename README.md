@@ -18,10 +18,11 @@ It is a derivative work of [LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen
   - Color: brightness, contrast, saturation, vibrance, temperature, gamma, blacks, whites, and red/green/blue gain. A separate **Color filter on/off** switch lets you compare with and without, keeping your values.
   - Reset to default.
 - **Internal resolution**: Off (the game's own), 60 %, 55 % or 50 %. 65 % and 67 % crash the game and were removed.
-- **Discreet FPS counter**: a small corner box with the displayed FPS, the real game FPS and the **CPU and SoC temperatures** (the PS5 exposes a SoC sensor, not a separate GPU one). *(untested)*
+- **Discreet FPS counter**: a small box in the top-right corner with the displayed FPS, the real game FPS and the **CPU and SoC temperatures** (the PS5 exposes a SoC sensor, not a separate GPU one). *(untested)*
 - **Master switch** (web page, main screen): turns the whole payload off at runtime without restarting the console.
 - **Hot reload**: loading a newer build from the console replaces the running one without restarting the PS5. If the game is open, the new build takes over from the next game launch. *(untested)*
-- **Web settings** at `http://<PS5 IP>:7979` (small orange page) and the in-game menu (default `L1 + R1 + Right`).
+- **Failures never rewrite your settings**: if Lossless or the image filter crashes or fails to mount, it is *suspended* (notification + red banner on the web page) but `config.txt` keeps what you chose. The **Reload** button on the web main screen (and in the in-game menu) retries everything without restarting the console. *(untested)*
+- **Web settings** at `http://<PS5 IP>:7979` (small orange page with tabs, a progress bar while it works and a connection indicator) and the in-game menu (same tabbed layout) (default `L1 + R1 + Right`).
 
 ## Coexistence with VI-Patch
 

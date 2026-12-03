@@ -57,6 +57,7 @@ static const struct lp_pipe *const LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LP
 #define LP_NVAR 3
 static const struct lp_pipe *g_lp = &MG;
 /* (0019) contador de FPS: o passe (1 imagem de destino, 3 push) e a troca do codigo dele pelo novo (overlay_k.h) */
+static int g_ovmove;   /* [unified] 1 = contador discreto (arriba a la derecha): los boxcopy de la caja de 273 x 112 se redirigen de (48,48) a (3543,24) */
 static int g_ovk = -1; static uint64_t g_ovk_off; static uint32_t g_ovk_r1, g_ovk_r2;   /* [unified] r1/r2: del contador elegido (nuevo discreto o el de LPZ) */
 /* (0021) Guard: o passe (amostrador, 6 texturas, 2 buffers, o quadro gerado, o buffer do menu) e a troca pelo novo */
 static int g_gdk = -1; static uint64_t g_gdk_off;
@@ -171,6 +172,12 @@ static void lp_build_table(uint32_t *t, const struct lp_pass *p, int k) {
 }
 static uint32_t *lp_emit(uint32_t *at, const struct lp_pass *p, uint64_t table, uint64_t mk, uint32_t val, const uint32_t *push, int npush) {
   struct lp_kernel ko; const struct lp_kernel *kk = lp_kern(p);
+  uint32_t pmv[6];
+  if (g_ovmove && npush == 6 && push && push[4] == 273 && push[5] == 112) {   /* boxcopy de la caja del contador (sx, sy, dx, dy, w, h) */
+    for (int j = 0; j < 6; j++) pmv[j] = push[j];
+    if (pmv[0] == 48 && pmv[1] == 48) { pmv[0] = 3543; pmv[1] = 24; }
+    if (pmv[2] == 48 && pmv[3] == 48) { pmv[2] = 3543; pmv[3] = 24; }
+    push = pmv; }
   if (g_ovk >= 0 && p->k == (uint32_t)g_ovk) { ko = *kk; ko.off = (uint32_t)g_ovk_off; ko.rsrc1 = g_ovk_r1; ko.rsrc2 = g_ovk_r2; kk = &ko; }   /* (0019) contador novo */
   else if (g_gdk >= 0 && p->k == (uint32_t)g_gdk) { ko = *kk; ko.off = (uint32_t)g_gdk_off; ko.rsrc1 = GDK_R1; ko.rsrc2 = GDK_R2; kk = &ko; }   /* (0021) Guard novo */
   uint64_t cva = g_va + kk->off;                         /* codigo no inicio da alocacao */

@@ -12,7 +12,7 @@ layout(push_constant) uniform Params {
 	uint on;
 } pc;
 
-const ivec2 ORG = ivec2(48, 48);
+const ivec2 ORG = ivec2(3568, 24);   // esquina superior DERECHA: la caja de 273 x 112 va en (3543, 24); el panel queda a 24 px del borde derecho y del superior
 const float RAD = 9.0;
 const vec3 C_PANEL = vec3(0.050, 0.047, 0.043);
 const vec3 C_WHITE = vec3(0.86, 0.87, 0.89);
