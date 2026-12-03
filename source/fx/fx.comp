@@ -68,10 +68,7 @@ void main() {
 		        + L(p + ivec2(-1, -2)) + L(p + ivec2(1, -2)) + L(p + ivec2(-1, 2)) + L(p + ivec2(1, 2));
 		vec3 blur = (b + d + f + h) * 0.125 + k8 * 0.0625;
 		vec3 lim = (mx - mn) * 0.3;
-		// coring: el detalle menor que ~1.5/255 es ruido/grano del juego (TAA, dither); no se amplifica. Por encima, el afilado es completo
-		vec3 dt = e - blur;
-		dt = sign(dt) * max(abs(dt) - vec3(0.006), vec3(0.0));
-		e = clamp(e + amount * dt, mn - lim, mx + lim);
+		e = clamp(e + amount * (e - blur), mn - lim, mx + lim);
 	} else {
 		// FSR 1 RCAS (FidelityFX, MIT): amount = 2^-stops
 		vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
@@ -82,7 +79,7 @@ void main() {
 		const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 		float lb = dot(b, LW), ld = dot(d, LW), lf = dot(f, LW), lh = dot(h, LW), le = dot(e, LW);
 		float nz = abs(0.25 * (lb + ld + lf + lh) - le) / (max(max(lb, ld), max(max(lf, lh), le)) - min(min(lb, ld), min(min(lf, lh), le)) + 1e-4);
-		lobe *= 1.0 - 0.7 * clamp(nz, 0.0, 1.0);
+		lobe *= 1.0 - 0.35 * clamp(nz, 0.0, 1.0);
 		e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
 	}
 	imageStore(img, p, vec4(clamp(e, 0.0, 1.0), src.a));
