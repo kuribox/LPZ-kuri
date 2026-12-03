@@ -134,7 +134,11 @@ static long boot_time(void) {
   int mib[2] = {CTL_KERN, KERN_BOOTTIME}; struct timeval tv; size_t sz = sizeof tv;
   return sysctl(mib, 2, &tv, &sz, NULL, 0) ? 0 : (long)tv.tv_sec;
 }
+static void web_close(void);
 static void heartbeat(void) {   /* no maximo a cada 5 s: um arquivo de ~40 bytes */
+  if (replace_pending()) {   /* [unified] un launcher nuevo pide el relevo: el injector ya se retira (replace_pending cuenta como payload_off); espera y sale */
+    FILE *rq = fopen("/data/lpz/replace.req", "r"); int np = 0; if (rq) { if (fscanf(rq, "%d", &np) != 1) np = 0; fclose(rq); }
+    if (np != (int)getpid()) { logf2("relevo: otro launcher pide tomar el lugar; desmontando y saliendo"); sleep(8); web_close(); remove("/data/lpz/auto.pid"); logf2("relevo: listo, saliendo"); exit(0); } }
   static long last; long now = (long)time(NULL); if (last && now - last < 5) return; last = now;
   FILE *pf = fopen("/data/lpz/auto.pid", "w"); if (pf) { fprintf(pf, "%d %ld %ld\n", getpid(), boot_time(), now); fclose(pf); }
 }
@@ -154,7 +158,15 @@ static void idle(int secs) {   /* espera atendendo a pagina */
 int main(void) {
   mkdir("/data/lpz", 0777);
   /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
-  if (another_launcher()) { notify("Kuri - LPZ: already running - restart the console to load a different version"); return 1; }
+  if (another_launcher()) {   /* [unified] recarga en caliente: se le pide al viejo que desmonte y salga, y este lo reemplaza */
+    FILE *rq = fopen("/data/lpz/replace.req", "w"); if (rq) { fprintf(rq, "%d\n", getpid()); fclose(rq); }
+    notify("Kuri - LPZ: replacing the running version...");
+    int gone = 0; for (int i = 0; i < 40 && !gone; i++) { sleep(1); FILE *pf = fopen("/data/lpz/auto.pid", "r"); if (!pf) gone = 1; else fclose(pf); }
+    remove("/data/lpz/replace.req");
+    if (!gone) { notify("Kuri - LPZ: the running version did not exit - restart the console to load a different version"); return 1; }
+    sleep(2); if (another_launcher()) { notify("Kuri - LPZ: already running - restart the console to load a different version"); return 1; }
+    notify("Kuri - LPZ: updated, starting the new version");
+  }
   remove("/data/lpz/auto_prev.txt"); rename("/data/lpz/auto.txt", "/data/lpz/auto_prev.txt");   /* (0010) guarda o anterior */
   g_log = fopen("/data/lpz/auto.txt", "w");
   logf2("lpz framegen auto: residente");
