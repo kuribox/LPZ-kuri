@@ -90,6 +90,7 @@ void main() {
 	if (ui.w[4] != 0x46584F4Eu) return;
 	vec4 src = imageLoad(img, p);
 #if PHASE == 2
+	if (ui.w[3] != 0u) return;   // [unified] HDR (palabra 3 = g_hdr_now): el color esta calculado para sRGB; en PQ no se toca (la nitidez si)
 	imageStore(img, p, vec4(grade(src.rgb), src.a));
 #else
 	float amount = F(8u);

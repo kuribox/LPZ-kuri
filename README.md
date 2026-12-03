@@ -27,7 +27,7 @@ New since v1.0:
   - The **120 Hz mode is a separate option** from the unlock.
 - **Presets**: 60 Hz, 60 Hz + Filter, 120 Hz, 120 Hz + Filter and Custom. "+ Filter" turns on the image filter with sharpen 8 and a color look.
 - **Graphics**: Low shadows, Low reflections and Low volumetrics as separate switches (patch sites from HSgod's FPS Unlocker).
-- **Image filter** (new, independent of the generator): works on top of MihawkGen and Lossless, SDR only.
+- **Image filter** (new, independent of the generator): works on top of MihawkGen and Lossless. In HDR only the sharpening applies (the color grade is made for SDR). *(HDR untested)*
   - Sharpen, two modes: **Standard** (local-contrast unsharp) and **FSR** (the RCAS pass of AMD FidelityFX FSR 1, with the RCAS denoise).
   - Color: brightness, contrast, saturation, vibrance, temperature, gamma, blacks, whites, and red/green/blue gain. **Sharpening** and **Color** are independent switches (either one can be on without the other); the color switch keeps your values when off. Sharpening does not boost isolated bright/dark dots (sparkles on wet surfaces such as blood) and limits halos next to them, while edges and texture keep their sharpness.
   - Reset to default.
@@ -81,7 +81,7 @@ The image-filter and counter shaders are pre-built into `source/mihawk/fx_k.h` a
 
 - **FPS unlock + frame generation only works well at 120 Hz.** At 60 Hz every generated frame competes with the real ones for the same display queue and buffers (found with a simulation, not confirmed on hardware), so the game gets held at 30 real FPS (frame generation fills to 60). Use the 120 Hz presets for unlocked FPS with frame generation, or the 60 Hz presets (no unlock) on a 60 Hz TV.
 
-- The image filter is SDR only, and not available with resolution "Off" (those modes have no Guard pipe).
+- In HDR the image filter does sharpening only (no color), and is untested there. It is not available with resolution "Off" (those modes have no Guard pipe).
 - Sharpen can add visible noise on a game image that is already upscaled; use a lower level.
 - Only `PPSA38500 v01.002.001` is supported.
 

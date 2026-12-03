@@ -1,5 +1,5 @@
 diff --git a/source/mihawk/menu_logic.h b/source/mihawk/menu_logic.h
-index 54ba203..674691d 100644
+index 54ba203..895b427 100644
 --- a/source/mihawk/menu_logic.h
 +++ b/source/mihawk/menu_logic.h
 @@ -41,8 +41,11 @@ static const struct combo COMBOS[] = {
@@ -283,7 +283,7 @@ index 54ba203..674691d 100644
 +    ui_action(4, g_sel == AF_COLORS, "Color adjustments  >");
 +    ui_action(5, g_sel == AF_RESET, "Reset to default");
 +    switch (g_sel) {
-+    case AF_ON: h1 = "Sharpens the final image. Color is separate."; h2 = RES_VAL[g_res_boot] == 0 ? "Not available with resolution Off." : "Works with any generator. SDR only."; break;
++    case AF_ON: h1 = "Sharpens the final image. Color is separate."; h2 = RES_VAL[g_res_boot] == 0 ? "Not available with resolution Off." : "Works with any generator (HDR: no color)."; break;
 +    case AF_MODE: h1 = "Standard: strong, local-contrast sharpen."; h2 = "FSR (RCAS): AMD FSR1's sharpen pass, subtler."; break;
 +    case AF_SHARP: h1 = "Sharpens every frame (real and generated)."; h2 = "Takes effect right away."; break;
 +    case AF_RESET: h1 = "Sharpen back to 4 / Standard, colors to 0."; h2 = "The On/Off switch is not changed."; break;
@@ -497,7 +497,7 @@ index 54ba203..674691d 100644
 +}
 +static void fc_change(int sel, int d, uint32_t pressed) {   /* pagina 3 */
 +  switch (sel) {
-+  case AC_COL: g_fx.col = !g_fx.col; snprintf(g_msg, sizeof g_msg, "  %s", g_fb_fx ? "Filter suspended: use Reload" : g_fx.col ? "Color on (switches in a moment)" : "Color off"); break;   /* vale al instante: los colores van en las palabras de UI */
++  case AC_COL: g_fx.col = !g_fx.col; snprintf(g_msg, sizeof g_msg, "  %s", g_fb_fx ? "Filter suspended: use Reload" : g_hdr_now ? "Color needs SDR (HDR: sharpening only)" : g_fx.col ? "Color on (switches in a moment)" : "Color off"); break;   /* vale al instante: los colores van en las palabras de UI */
 +  case AC_BRI: g_fx.bri = fx_step(g_fx.bri, d); break;
 +  case AC_CON: g_fx.con = fx_step(g_fx.con, d); break;
 +  case AC_SAT: g_fx.sat = fx_step(g_fx.sat, d); break;

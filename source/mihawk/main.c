@@ -594,7 +594,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   /* [unified] filtro de imagen (source/fx): codigo de los 3 kernels psbc + 2 tablas, a continuacion del Guard, en el mismo espacio libre */
   g_fxm = 0; g_dsp = 0;
   { int want = fx_want_mode(); g_fx_mount_want = want;
-    if (want && g_hdr) { fprintf(f, "filtro de imagen: no con HDR (solo SDR)\n"); want = 0; }
+    if (want && g_hdr) fprintf(f, "filtro de imagen: HDR (PQ 10 bits): solo nitidez, el color no se aplica\n");   /* [unified] */
     /* [unified] limpieza de puntos del Guard: si el pipe tiene Guard, en SDR, salvo guard_clean=0 en config.txt */
     int dsp = 0;
     if (!g_hdr) for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) dsp = 1;
