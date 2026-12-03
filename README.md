@@ -17,12 +17,12 @@ It is a derivative work of [LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen
 - **Graphics**: Low shadows, Low reflections and Low volumetrics as separate switches (patch sites from HSgod's FPS Unlocker).
 - **Image filter** (new, independent of the generator): works on top of MihawkGen and Lossless, SDR only.
   - Sharpen, two modes: **Standard** (local-contrast unsharp) and **FSR** (the RCAS pass of AMD FidelityFX FSR 1, with the RCAS denoise).
-  - Color: brightness, contrast, saturation, vibrance, temperature, gamma, blacks, whites, and red/green/blue gain. A separate **Color filter on/off** switch lets you compare with and without, keeping your values.
+  - Color: brightness, contrast, saturation, vibrance, temperature, gamma, blacks, whites, and red/green/blue gain. **Sharpening** and **Color** are independent switches (either one can be on without the other); the color switch keeps your values when off. Sharpening does not boost isolated bright/dark dots (sparkles on wet surfaces such as blood) and limits halos next to them, while edges and texture keep their sharpness.
   - Reset to default.
 - **Internal resolution**: Off (the game's own), 60 %, 55 % or 50 %. 65 % and 67 % crash the game and were removed.
 - **Discreet FPS counter**: a small box in the top-right corner with the displayed FPS, the real game FPS and the **CPU and SoC temperatures** (the PS5 exposes a SoC sensor, not a separate GPU one). *(untested)*
 - **VI-Patch tab** (only when VI-Patch is installed, i.e. `/data/vi-patch/vipatch.txt` exists): switch every option of VI-Patch's `vipatch.txt` on or off from the web page or the in-game menu. The list is read from the file, so new VI-Patch options show up by themselves. VI-Patch reads its file when the game starts, so changes apply at the next game launch. *(untested)*
-- **Optional Guard** (Main tab, MihawkGen only): turn Guard off to run the plain MihawkGen generator (`guard=0` in `config.txt`). The pipe is rebuilt when the menu closes. Without Guard there is no character / subtitle / edge fix, no motion blur and no image filter. Lossless always uses Guard; resolution "Off" already runs without it. *(untested)*
+- **Optional Guard** (Main tab, MihawkGen and Lossless): turn Guard off to leave the plain generator output (`guard=0` in `config.txt`). It takes effect at once, no remount, and the image filter and the FPS counter keep working. Without Guard there is no character / subtitle / edge fix and no motion blur. Resolution "Off" already runs without Guard. *(untested)*
 - **Master switch** (web page, main screen): turns the whole payload off at runtime without restarting the console.
 - **Hot reload**: loading a newer build from the console replaces the running one without restarting the PS5. If the game is open, the new build takes over from the next game launch. *(untested)*
 - **Failures never rewrite your settings**: if Lossless or the image filter crashes or fails to mount, it is *suspended* (notification + red banner on the web page) but `config.txt` keeps what you chose. The **Reload** button on the web main screen (and in the in-game menu) retries everything without restarting the console. *(untested)*
@@ -67,7 +67,7 @@ The image-filter and counter shaders are pre-built into `source/mihawk/fx_k.h` a
 
 - **FPS unlock + frame generation only works well at 120 Hz.** At 60 Hz every generated frame competes with the real ones for the same display queue and buffers (found with a simulation, not confirmed on hardware), so the game gets held at 30 real FPS (frame generation fills to 60). Use the 120 Hz presets for unlocked FPS with frame generation, or the 60 Hz presets (no unlock) on a 60 Hz TV.
 
-- The image filter is SDR only, and not available with resolution "Off" or with Guard turned off (those modes have no Guard pipe).
+- The image filter is SDR only, and not available with resolution "Off" (those modes have no Guard pipe).
 - Sharpen can add visible noise on a game image that is already upscaled; use a lower level.
 - Only `PPSA38500 v01.002.001` is supported.
 

@@ -6,7 +6,7 @@ import fs from 'fs'; import path from 'path'; import { createRequire } from 'mod
 import glslang from '@webgpu/glslang/dist/node-devel/glslang.js';
 const require = createRequire(import.meta.url), __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..');
-const src = fs.readFileSync(path.join(ROOT, 'source/fx/fx.comp'), 'utf8');
+const src = fs.readFileSync(path.join(ROOT, 'source/fx/fx.comp'), 'utf8').split('\r\n').join('\n');
 const psbc = require(path.join(ROOT, 'builder/lpz_psbc.js'));
 (async () => {
   const gl = await new Promise((res) => { const g = glslang({ onRuntimeInitialized() { setTimeout(() => { delete g.then; res(g); }, 0); } }); });   /* (el modulo viejo de emscripten tiene un then() que cuelga el await) */

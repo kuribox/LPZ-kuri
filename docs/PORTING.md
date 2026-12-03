@@ -101,6 +101,8 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 - **Fuente**: `source/fx/fx.comp` -> `tools/fx/build_fx.mjs` (glslang wasm + psbc de LPZ) -> `mihawk/fx_k.h` (3 kernels: PHASE 0/1 nitidez en tablero, PHASE 2 color). Se emite al principio de cada lista de GPU, sobre el cuadro real, antes del generador (`lsfg_build.h`: `fx_emit` en las dos listas).
 - **Nitidez**: Standard (unsharp con coring) y FSR (RCAS de FidelityFX con denoise); 8 niveles. **Color**: brillo, contraste, saturacion, vibrance, temperatura, gamma, negros, blancos, R/G/B, interruptor `Color filter` (`filtro_color`) en la pagina Color. Parametros: palabras 4..11 del buffer UI (`fx_words`, palabra 4 = `FXON`).
 - **Menu**: paginas Filter (2) y Color (3), `fx_txt()` buffers estaticos, `AF_*`/`AC_*`.
+- **Nitidez y color independientes**: `fx_want_mode()` = nitidez o color encendidos (y no suspendido); `fx_words()` pone la fuerza a 0 si la nitidez esta apagada y la palabra FXON si hay cualquiera de las dos. Los presets sin filtro apagan los dos (`preset_apply`/`preset_guess`).
+- **Puntos sueltos**: `fx.comp` cuenta, entre los 12 vecinos, cuantos son 0.03 mas claros/oscuros que el pixel (`cnt()`); si casi todos (`iso`) es un punto aislado y su fuerza baja (Standard: a 0.4 como maximo; FSR: x0.1). Ademas cada vecino se limita a pixel +-`TCL` (0.14) para que un punto no cree un halo en los pixeles de al lado. Regenerar con `cd tools/fx && node build_fx.mjs` (el script normaliza CRLF).
 - **Fallos**: `g_fb_fx`/`g_fb_modo` + `/data/lpz/suspended.txt`: un fallo suspende el filtro/modo sin tocar `config.txt`; boton Reload.
 - **Rehacer**: `lsfg_build.h` es el punto sensible (si LPZ cambia la construccion de listas, volver a insertar `fx_emit` al inicio de ambas). Chequeo: `tools/check_fx.py`. El mount remonta el pipe al cambiar de nivel (`fx_em_teste` es el marcador de fallo).
 
@@ -118,10 +120,11 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 - **Donde**: `source/shared/vipatch_cfg.h` (`vp_installed`, `vp_load`, `vp_save`), `menu_logic.h` (`npages()`, `page_items()`, `vp_win()` ventana de 12 opciones, `vp_change`, pagina 4 en `ui_build`/`menu_view`/`menu_change`/`menu_tab`), `menu_draw.h` (`MD_TABS[5]`, `np`, anchos de pestana segun el texto, `md_view.r[40]`), `web_menu.h` (`np`, `page_items`, `vp_refresh` en cada pedido) y `web_page.html` (`TABS`, `j.np`).
 - **Rehacer**: si VI-Patch cambia el nombre/ruta de su archivo, `VP_CFG`. Al cambiar el numero de pestanas, mantener `npages()` como unica fuente.
 
-### 3.10b Guard opcional (MihawkGen)
-- **Que**: `guard=0|1` en `config.txt` (defecto 1) y fila *Guard* en la pagina Main. Sin Guard = pipe 0 (MihawkGen puro, el mismo de la resolucion Off). Con Lossless el Guard no se puede quitar (no hay pipe Lossless sin Guard en este fork; el de gk-lzp-lsfg usa otro builder).
-- **Donde**: `main.c` `want_kind()` (`modo == 7 && !g_guard` -> `0u`) y el revert tras un cambio fallido de pipe (`g_guard` vuelve a su valor anterior; ojo con `K2M[0]`); `menu_logic.h`: `g_guard`, `guard_eff()`, `IT_GUARD` (enum, texto, `menu_view`, `menu_change`, `item_hidden` en HDR), ayuda del filtro (`AF_ON`) y `settings_load/save`.
-- **Efecto secundario**: kind 0 no emite el filtro de imagen ni el motion blur (`lsfg_build.h` solo construye listas para kinds >= 1).
+### 3.10b Guard opcional
+- **Que**: `guard=0|1` en `config.txt` (defecto 1) y fila *Guard* en la pagina Main (oculta en HDR). Apagado = la palabra 12 del buffer UI lleva el bit 31 (`FXWORD()` = `0x80000000`, lo mismo que el "gerador puro" de HDR): `vg_guard.comp` y `vg_blur.comp` salen sin hacer nada, queda el generador (MihawkGen o Lossless). Vale al instante (`apply_live`), sin remontar el pipe, y asi el filtro de imagen y el contador nuevo siguen funcionando.
+- **Donde**: `menu_logic.h`: `g_guard`, `FXWORD()`, `guard_eff()` (resolucion Off = sin Guard), `IT_GUARD` (enum, texto, `menu_view`, `menu_change`, `item_hidden`), ayuda de `AF_ON`, `settings_load/save`; `MODO_NAME[6/7]` sin "+ Guard".
+- **Descartado**: usar el pipe 0 (MihawkGen sin Guard, `want_kind()` -> 0): no emite el filtro, y trae el contador antiguo. No lo repitas.
+- **Si LPZ cambia los bits de la palabra 12**: revisar `vg_guard.comp` (`F & 0x80000000u`).
 
 ### 3.11 Nombre, version, sin avisos de LPZ
 - Nombre *Kuri - LPZ*, version `v1.0` (avisos, cabecera web, cabecera del menu), sin comprobacion de versiones (el comentario esta en `auto/main.c` ~linea 104), sin "Report a problem". Al portar, mantener el nombre en los textos nuevos de LPZ.

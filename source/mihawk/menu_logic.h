@@ -53,7 +53,7 @@ struct settings {
 static struct settings g_set = {1, 7, 2, 4, 2, 0, 0, 1, 0, 1, 0, 49, 0};   /* (30/11) padrao: MihawkGen, preset Performance (gerador + personagem + legenda), fila 2, sem FPS na tela */
 static const int FLUXO_PCT[] = {50, 65, 75};
 static const char *const MODO_CFG[] = {"mihawk", "lossless", "qualidade", "vetores", "captura", "hibrido", "guard", "mihawkguard"};
-static const char *const MODO_NAME[] = {"MihawkGen (no Guard)", "Lossless", "Lossless Quality", "Game vectors", "Capture (test)", "Lossless + vectors", "Lossless + Guard", "MihawkGen + Guard"};
+static const char *const MODO_NAME[] = {"MihawkGen (no Guard)", "Lossless", "Lossless Quality", "Game vectors", "Capture (test)", "Lossless + vectors", "Lossless", "MihawkGen"};
 /* ordem no menu (Qualidade e Captura so pelo config) */
 static const int MODO_CICLO[] = {6, 7, 1, 0};
 #define NCICLO 4
@@ -84,7 +84,7 @@ static int preset_guess(void);
  * Lossless.dll do proprio jogador quando o carregamento pelo DLL existir.) */
 static char g_pack_msg[96] = "built in";   /* resultado da carga do pacote (vai para o log) */
 static int lossless_ready(void) { return g_has_lsfg; }
-static int g_guard = 1, g_guard_have;   /* [unified] guard=0: MihawkGen sin Guard (pipe 0). Con Lossless el Guard no se puede quitar */
+static int g_guard = 1;   /* [unified] guard=0: palabra 12 del menu con el bit 31 (el Guard y el motion blur salen sin hacer nada: queda el generador puro). Vale al instante y con MihawkGen y Lossless */
 static int g_lsh = 1, g_lrf = 0, g_lvol = 1, g_lsh_boot = 1, g_lrf_boot = 0, g_lvol_boot = 1, g_have_lg;   /* [unified] sombras / reflejos / volumetricos bajos (HSgod) */
 static int g_res_boot = 2, g_gfx_boot;                             /* resolucao com que o jogo abriu */
 static int g_vg_stage = 2;   /* vetores do jogo: 1 = so medir/projetar/preencher (gerado = copia do atual), 2 = completo */
@@ -100,13 +100,15 @@ static const char *const FXS_NAME[NFXS] = {"Off", "1 (soft)", "2", "3", "4 (defa
 static const float FXS_AMT[NFXS] = {0.0f, 0.35f, 0.6f, 0.9f, 1.2f, 1.6f, 2.1f, 2.7f, 3.5f};          /* Standard: unsharp de radio ~2 px: sale = e + k * (e - desenfoque) */
 static const float FXR_STOPS[NFXS] = {0.0f, 1.6f, 1.3f, 1.0f, 0.7f, 0.45f, 0.25f, 0.1f, 0.0f};      /* FSR: RCAS de FidelityFX, escala = 2^-stops */
 static const char *const FXM_NAME[2] = {"Standard", "FSR (RCAS)"};
-static int fx_want_mode(void) { return g_fx.on ? 2 : 0; }   /* 0 no, 2 = nitidez (2 fases) + color; la nitidez 0 = sale al instante: encender/apagar el filtro es lo unico que remonta */
+static int g_fb_fx;
+static int fx_want_mode(void) { return (!g_fb_fx && (g_fx.on || g_fx.col)) ? 2 : 0; }   /* 0 no, 2 = nitidez (2 fases) + color; la nitidez 0 = sale al instante: encender/apagar el filtro es lo unico que remonta */
 static uint32_t fx_pk(int a, int b, int c, int d) { return (uint32_t)(uint8_t)a | ((uint32_t)(uint8_t)b << 8) | ((uint32_t)(uint8_t)c << 16) | ((uint32_t)(uint8_t)d << 24); }
 /* las 6 palabras 4..9 del buffer UI que lee fx.comp: 4 = "FXON" (sin ella el kernel no hace nada), 5..7 = pasos -10..10 empaquetados (int8),
  * 8 = fuerza de la nitidez (float; 0 = sin nitidez), 9 = modo (0 Standard, 1 FSR RCAS) */
 static void fx_words(uint32_t *w) {
   float amt = (g_fx.sharp > 0 && g_fx.sharp < NFXS) ? (g_fx.mode ? exp2f(-FXR_STOPS[g_fx.sharp]) : FXS_AMT[g_fx.sharp]) : 0.0f;
-  w[0] = g_fx.on ? 0x46584F4Eu : 0u;
+  if (!g_fx.on) amt = 0.0f;   /* nitidez apagada: solo queda el color (si esta encendido) */
+  w[0] = (!g_fb_fx && (g_fx.on || g_fx.col)) ? 0x46584F4Eu : 0u;
   if (g_fx.col) { w[1] = fx_pk(g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib); w[2] = fx_pk(g_fx.tmp, g_fx.gam, g_fx.blk, g_fx.wht); w[3] = fx_pk(g_fx.r, g_fx.g, g_fx.b, 0); }
   else w[1] = w[2] = w[3] = 0;   /* color neutro */
   memcpy(&w[4], &amt, 4); w[5] = (uint32_t)(g_fx.mode ? 1 : 0);
@@ -129,14 +131,14 @@ static void preset_apply(int i) {
   if (i != PRESET_CUSTOM) { const struct preset *p = &PRESETS[i];
     g_set.fx = p->fx; g_set.blur = p->blur; g_unlock = p->unlock; g_hz120 = p->hz;
     if (p->filt) { g_fb_fx = 0; susp_save(); g_fx.on = 1; g_fx.sharp = NFXS - 1; g_fx.col = 1; for (int k = 0; k < 11; k++) *fx_col_ptr(k) = PRESET_COLOR[k]; }
-    else { g_fb_fx = 0; susp_save(); g_fx.on = 0; } }
+    else { g_fb_fx = 0; susp_save(); g_fx.on = 0; g_fx.col = 0; } }
   g_set.preset = i;
 }
 static int preset_guess(void) {   /* el preset sale de lo que esta puesto */
   int fon = g_fx.on || g_fb_fx, fok = fon && g_fx.sharp == NFXS - 1 && g_fx.col;
   for (int k = 0; fok && k < 11; k++) if (*fx_col_ptr(k) != PRESET_COLOR[k]) fok = 0;
   for (int i = 0; i < PRESET_CUSTOM; i++) { const struct preset *p = &PRESETS[i];
-    if (p->fx == g_set.fx && p->blur == g_set.blur && p->unlock == g_unlock && p->hz == g_hz120 && (p->filt ? fok : !fon)) return i; }
+    if (p->fx == g_set.fx && p->blur == g_set.blur && p->unlock == g_unlock && p->hz == g_hz120 && (p->filt ? fok : (!fon && !g_fx.col))) return i; }
   return PRESET_CUSTOM;
 }
 #include "../shared/vipatch_cfg.h"   /* [unified] pestana VI-Patch */
@@ -215,7 +217,7 @@ static void settings_load(void) {
   g_lsh_boot = g_lsh; g_lrf_boot = g_lrf; g_lvol_boot = g_lvol;
   g_hz120_boot = g_hz120; g_unlock_boot = g_unlock; g_weather_boot = g_weather; g_vig_boot = g_no_vig; g_hdr_boot = g_hdr_opt; g_res_boot = g_set.res; g_gfx_boot = g_set.gfx; g_modo_saved = g_set.modo; g_fluxo_saved = g_set.fluxo;
   { FILE *sf = fopen(SUSP_PATH, "r"); if (sf) { char l[64]; int fx = 0, md = 0; while (fgets(l, sizeof l, sf)) { if (!strncmp(l, "fx=", 3)) fx = atoi(l + 3); if (!strncmp(l, "modo=", 5)) md = atoi(l + 5); } fclose(sf);
-    if (fx && g_fx.on) { g_fx.on = 0; g_fb_fx = 1; }                                           /* el archivo sigue diciendo "filtro=1": solo esta sesion arranca sin el */
+    if (fx && (g_fx.on || g_fx.col)) { g_fx.on = 0; g_fb_fx = 1; }                                           /* el archivo sigue diciendo "filtro=1": solo esta sesion arranca sin el */
     if (md && g_set.modo == 6) { g_set.modo = 7; g_set.fluxo = 0; g_fb_modo = 1; }               /* idem Lossless; g_modo_saved conserva 6 */
     susp_save(); } }
   if (g_set.c_fg == g_set.c_menu) g_set.c_fg = (g_set.c_menu + 1) % NCOMBOS;
@@ -269,10 +271,10 @@ static const char *gen_name(void) { return g_set.modo == 7 ? "MihawkGen" : g_set
 static const char *BLUR_NAME[] = {"Off", "Low", "Medium", "High"};
 #define FX_PERF 49u   /* legenda + zona + sem conferencia geral */
 #define FX_FULL 23u   /* (0026) Image fixes "Full" = as do Balanced */
-#define FXWORD() (g_hdr_now ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx | ((uint32_t)g_set.blur << 8)))   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
+#define FXWORD() (!g_guard ? 0x80000000u : g_hdr_now ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx | ((uint32_t)g_set.blur << 8)))   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
 static int g_menu_open, g_sel, g_page;
-/* [unified] Guard efectivo: resolucion Off = sin Guard (ya era asi); Lossless = siempre con Guard; MihawkGen = la opcion */
-static int guard_eff(void) { return RES_VAL[g_res_boot] == 0 ? 0 : (g_set.modo == 7 || !g_has_lsfg) ? g_guard : 1; }
+/* [unified] Guard efectivo: resolucion Off = sin Guard (ya era asi); si no, la opcion */
+static int guard_eff(void) { return RES_VAL[g_res_boot] == 0 ? 0 : g_guard; }
 /* [unified] pestana "VI-Patch" (pagina 4): solo existe si /data/vi-patch/vipatch.txt existe. Items: 0..n-1 = opciones, n = Reload, n+1 = Back (oculto) */
 #define VPW 12   /* opciones visibles a la vez en el menu del juego (la pagina web las muestra todas) */
 static int g_vp_off;
@@ -321,8 +323,7 @@ static void ui_build(void) {
     ui_action(10, g_sel == IT_CLOSE, "Save and close");
     switch (g_sel) {
     case IT_FG: h1 = "Turns 30 FPS into 60 FPS."; snprintf(v, sizeof v, "Quick on/off: hold %s", COMBOS[g_set.c_fg].name); h2 = v; break;
-    case IT_GUARD: h1 = "Fixes the character, text and screen edges."; h2 = "Off = plain MihawkGen (no Guard, no image filter).";
-      if (!(g_set.modo == 7 || !g_has_lsfg)) h2 = "Lossless always uses Guard."; else if (RES_VAL[g_res_boot] == 0) h2 = "Resolution Off already runs without Guard."; break;
+    case IT_GUARD: h1 = "Fixes the character, text and screen edges."; h2 = RES_VAL[g_res_boot] == 0 ? "Resolution Off already runs without Guard." : "Off = plain generator (no motion blur). At once."; break;
     case IT_GEN: h1 = "MihawkGen: built in, works for everyone.";
       h2 = lossless_ready() ? "Lossless: lighter on the console." : "Lossless: needs your Lossless Scaling files."; break;
     case IT_PRESET: h1 = "60 Hz or 120 Hz, with or without the filter."; h2 = "Custom: your own mix in More settings."; break;
@@ -339,13 +340,13 @@ static void ui_build(void) {
     else snprintf(hn, sizeof hn, "VI-Patch reads these when the game starts.");
     h1 = hs; h2 = hn;
   } else if (g_page == 2) {   /* [unified] filtro de imagen */
-    ui_item(1, g_sel == AF_ON, "Image filter", g_fx.on ? "On" : "Off");
+    ui_item(1, g_sel == AF_ON, "Sharpening", g_fx.on ? "On" : "Off");
     ui_item(2, g_sel == AF_MODE, "Sharpen mode", FXM_NAME[g_fx.mode]);
     ui_item(3, g_sel == AF_SHARP, "Sharpen", FXS_NAME[g_fx.sharp]);
     ui_action(4, g_sel == AF_COLORS, "Color adjustments  >");
     ui_action(5, g_sel == AF_RESET, "Reset to default");
     switch (g_sel) {
-    case AF_ON: h1 = "Sharpen + color on the final image."; h2 = guard_eff() ? "Works with Guard on. SDR only." : "Needs Guard: it is off now (Main tab)."; break;
+    case AF_ON: h1 = "Sharpens the final image. Color is separate."; h2 = RES_VAL[g_res_boot] == 0 ? "Not available with resolution Off." : "Works with any generator. SDR only."; break;
     case AF_MODE: h1 = "Standard: strong, local-contrast sharpen."; h2 = "FSR (RCAS): AMD FSR1's sharpen pass, subtler."; break;
     case AF_SHARP: h1 = "Sharpens every frame (real and generated)."; h2 = "Takes effect right away."; break;
     case AF_RESET: h1 = "Sharpen back to 4 / Standard, colors to 0."; h2 = "The On/Off switch is not changed."; break;
@@ -444,7 +445,7 @@ static void menu_view(struct md_view *v) {
     if (g_unlock && !g_hz120 && g_set.fg) ROW(MD_HELP, 0, 0, 0, 0, 0, 1, "Unlock + frame gen works well only at 120 Hz", 0);   /* [unified] */
     ROW(MD_TOGGLE, g_sel == IT_FG, (uint8_t)g_set.fg, 0, 0, 0, 0, "Frame generation", 0);
     ROW(MD_VALUE, g_sel == IT_GEN, 0, 0, 0, (uint8_t)!lossless_ready(), 0, "Generator", gen_name());
-    if (!g_hdr_now) ROW(MD_TOGGLE, g_sel == IT_GUARD, (uint8_t)guard_eff(), 0, 0, (uint8_t)(RES_VAL[g_res_boot] == 0 || !(g_set.modo == 7 || !g_has_lsfg)), 0, "Guard (character + text fixes)", 0);   /* [unified] */   /* cinza: Lossless indisponivel */
+    if (!g_hdr_now) ROW(MD_TOGGLE, g_sel == IT_GUARD, (uint8_t)guard_eff(), 0, 0, (uint8_t)(RES_VAL[g_res_boot] == 0), 0, "Guard (character + text fixes)", 0);   /* [unified] */   /* cinza: Lossless indisponivel */
     if (g_hdr_now) {   /* HDR: so o Performance existe (as outras correcoes e o blur precisam dos vetores do jogo) */
       ROW(MD_PRESET, g_sel == IT_PRESET, 0, 1, 0, 0, 0, "Performance", 0);
       ROW(MD_DESC, 0, 0, 0, 0, 0, 0, "HDR mode: character + subtitle fix.", 0);
@@ -470,7 +471,7 @@ static void menu_view(struct md_view *v) {
   } else if (g_page == 2) {   /* [unified] filtro de imagen: nitidez + color, cualquier generador */
     int off = !g_fx.on;
     ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "Image filter", LPZ_VERSION);
-    ROW(MD_TOGGLE, g_sel == AF_ON, (uint8_t)g_fx.on, 0, 0, 0, 0, "Image filter", 0);
+    ROW(MD_TOGGLE, g_sel == AF_ON, (uint8_t)g_fx.on, 0, 0, 0, 0, "Sharpening", 0);
     ROW(MD_VALUE, g_sel == AF_MODE, 0, 0, 0, (uint8_t)off, 0, "Sharpen mode", FXM_NAME[g_fx.mode]);
     ROW(MD_VALUE, g_sel == AF_SHARP, 0, NFXS - 1, (int8_t)(g_fx.sharp - 1), (uint8_t)off, 0, "Sharpen", FXS_NAME[g_fx.sharp]);
     ROW(MD_LINK, g_sel == AF_COLORS, 3, 0, 0, 0, 0, "Color adjustments", 0);
@@ -479,7 +480,7 @@ static void menu_view(struct md_view *v) {
     else { ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h1, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h2, 0); }
     ROW(MD_FOOTER, 0, 0, 0, 0, 0, 0, "Back", 0);
   } else if (g_page == 3) {   /* [unified] color: por canal, negros y blancos */
-    int off = !g_fx.on;
+    int off = 0;   /* el color es independiente de la nitidez */
     ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "Color", LPZ_VERSION);
     ROW(MD_TOGGLE, g_sel == AC_COL, (uint8_t)g_fx.col, 0, 0, (uint8_t)off, 0, "Color filter", 0);   /* [unified] */
     off = off || !g_fx.col;
@@ -553,7 +554,7 @@ static void ui_push(pid_t pid) {
 static int fx_step(int v, int d) { v += d; return v < -10 ? -10 : v > 10 ? 10 : v; }
 static void fx_change(int sel, int d, uint32_t pressed) {   /* pagina 2 */
   switch (sel) {
-  case AF_ON: if (g_fb_fx) { g_fb_fx = 0; susp_save(); g_fx.on = 0; } g_fx.on = !g_fx.on; snprintf(g_msg, sizeof g_msg, "  %s", g_fx.on ? "Filter on (switches in a moment)" : "Filter off (switches in a moment)"); break;
+  case AF_ON: if (g_fb_fx) { g_fb_fx = 0; susp_save(); g_fx.on = 0; } g_fx.on = !g_fx.on; snprintf(g_msg, sizeof g_msg, "  %s", g_fx.on ? "Sharpening on (switches in a moment)" : "Sharpening off"); break;
   case AF_MODE: g_fx.mode = !g_fx.mode; break;
   case AF_SHARP: g_fx.sharp = (g_fx.sharp + NFXS + d) % NFXS; break;
   case AF_COLORS: if (pressed & (BT_CROSS | BT_RIGHT)) { g_page = 3; g_sel = 0; } break;
@@ -564,7 +565,7 @@ static void fx_change(int sel, int d, uint32_t pressed) {   /* pagina 2 */
 }
 static void fc_change(int sel, int d, uint32_t pressed) {   /* pagina 3 */
   switch (sel) {
-  case AC_COL: g_fx.col = !g_fx.col; break;   /* vale al instante: los colores van en las palabras de UI */
+  case AC_COL: g_fx.col = !g_fx.col; snprintf(g_msg, sizeof g_msg, "  %s", g_fb_fx ? "Filter suspended: use Reload" : g_fx.col ? "Color on (switches in a moment)" : "Color off"); break;   /* vale al instante: los colores van en las palabras de UI */
   case AC_BRI: g_fx.bri = fx_step(g_fx.bri, d); break;
   case AC_CON: g_fx.con = fx_step(g_fx.con, d); break;
   case AC_SAT: g_fx.sat = fx_step(g_fx.sat, d); break;
@@ -611,10 +612,9 @@ static void menu_change(int page, int sel, uint32_t pressed) {
 #endif
     } break;
   case IT_FG: g_set.fg = !g_set.fg; break;
-  case IT_GUARD:   /* [unified] Guard opcional (solo MihawkGen): al cerrar el menu se remonta el pipe */
-    if (!(g_set.modo == 7 || !g_has_lsfg)) snprintf(g_msg, sizeof g_msg, "  Lossless always uses Guard");
-    else if (RES_VAL[g_res_boot] == 0) snprintf(g_msg, sizeof g_msg, "  Resolution Off already runs without Guard");
-    else { g_guard = !g_guard; snprintf(g_msg, sizeof g_msg, g_guard ? "  Guard on: switches when the menu closes" : "  Guard off: switches when the menu closes"); }
+  case IT_GUARD:   /* [unified] Guard opcional: vale al instante (palabra 12, bit 31) */
+    if (RES_VAL[g_res_boot] == 0) snprintf(g_msg, sizeof g_msg, "  Resolution Off already runs without Guard");
+    else { g_guard = !g_guard; snprintf(g_msg, sizeof g_msg, g_guard ? "  Guard on" : "  Guard off"); }
     break;
   case IT_GEN:
     if (!lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Lossless needs your Lossless Scaling files");

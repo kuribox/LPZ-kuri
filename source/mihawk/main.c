@@ -710,8 +710,7 @@ static void guard_set(uint32_t kind) {
   g_guard_on = 0; g_guard_t = -1;                        /* o laco principal arma a contagem */
 }
 static uint32_t want_kind(void) { if (RES_VAL[g_res_boot] == 0) return 0u;   /* [unified] resolucion Off: el Guard esta dimensionado para <= 60 %, va el MihawkGen sin Guard */
-  if (!g_has_lsfg) return g_set.modo == 7 ? (g_guard ? 9u : 0u) : 0u;   /* [unified] guard=0: MihawkGen sin Guard */
-  if (g_set.modo == 7 && !g_guard) return 0u;
+  if (!g_has_lsfg) return g_set.modo == 7 ? 9u : 0u;
   return g_set.modo == 7 ? 9u : g_set.modo == 6 ? 8u : g_set.modo == 5 ? 7u : g_set.modo == 4 ? 5u : g_set.modo == 3 ? 6u : g_set.modo == 2 ? 4u : g_set.modo == 1 ? 1u + (uint32_t)g_set.fluxo : 0u; }
 static uint64_t kind_size(uint32_t kind) { return kind ? LP_PIPES[kind - 1]->total : MP_OFF_TOTAL; }
 /* espaco que sobra na lista do jogo a cada quadro (os quadros pulados acontecem quando falta) */
@@ -1026,7 +1025,7 @@ int main(void) {
 #endif
   settings_load(); player_id_load();
   if (g_payload_off) { notify("Kuri - LPZ: payload is OFF (master switch in the web page). Nothing was started"); return 0; }   /* [unified] */
-  if (!access("/data/lpz/fx_em_teste", F_OK)) { remove("/data/lpz/fx_em_teste"); if (g_fx.on) { g_fx.on = 0; g_fb_fx = 1; susp_save(); notify("Kuri - LPZ: ERROR - the image filter did not finish mounting last time. Suspended (settings kept). Use Reload on the web page"); } }   /* [unified] */
+  if (!access("/data/lpz/fx_em_teste", F_OK)) { remove("/data/lpz/fx_em_teste"); if (g_fx.on || g_fx.col) { g_fx.on = 0; g_fb_fx = 1; susp_save(); notify("Kuri - LPZ: ERROR - the image filter did not finish mounting last time. Suspended (settings kept). Use Reload on the web page"); } }   /* [unified] */
   if (!access(MODE_GUARD, F_OK)) {                     /* a ultima montagem de modo nao chegou aos 15 s: caiu */
     FILE *gm = fopen(MODE_GUARD, "r"); int bad = -1; if (gm) { if (fscanf(gm, "%d", &bad) != 1) bad = -1; fclose(gm); }
     remove(MODE_GUARD);
@@ -1288,7 +1287,7 @@ int main(void) {
         uint32_t old_kind = s.pipe_kind; int r = pipe_switch(pid, f, &s, want_kind());
         { char nm[96]; snprintf(nm, sizeof nm, r ? "Kuri - LPZ: %s ready" : "Kuri - LPZ: %s failed, going back", MODO_NAME[g_set.modo]); notify(nm); }
         snprintf(g_msg, sizeof g_msg, r ? "  Ready: %s" : "  Switch failed: reverting", MODO_NAME[g_set.modo]);
-        if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7}; if (old_kind == 9) g_guard = 1; else if (old_kind == 0 && g_set.modo == 7) g_guard = 0; if (old_kind != 0) g_set.modo = old_kind <= 9 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
+        if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7}; g_set.modo = old_kind <= 9 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
         ui_push(pid);
         RD(); t_switch = t; gen_switch = s.gen_frames;
       }

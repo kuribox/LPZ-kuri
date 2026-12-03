@@ -152,4 +152,4 @@ No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (
 
 ## Pestana VI-Patch y Guard opcional
 - Pestana VI-Patch: solo si existe `/data/vi-patch/vipatch.txt`; edita una linea por cambio. El boton de recarga se quito (no hacia falta).
-- Guard opcional (`guard=0`): `want_kind()` devuelve el pipe 0 con MihawkGen; sin Guard no hay filtro de imagen ni motion blur. Ver docs/PORTING.md 3.10b.
+- Guard opcional (`guard=0`): bit 31 de la palabra 12 (ver docs/PORTING.md 3.10b); instantaneo, MihawkGen y Lossless, el filtro sigue. Nitidez y color independientes; la nitidez no resalta puntos aislados (3.6).
