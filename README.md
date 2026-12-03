@@ -6,6 +6,18 @@ It is a derivative work of [LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen
 
 > **Status: experimental.** Everything below builds and passes the static checks in `tools/`, but there is no automated test on real hardware. Things marked *(untested)* have only been checked by reading and building. Use at your own risk.
 
+## Version 1.1
+
+New since v1.0:
+
+- **VI-Patch tab** (only when VI-Patch is installed): every option of `vipatch.txt` on/off from the web page or the in-game menu.
+- **Guard can be turned off** from the menu (MihawkGen and Lossless), instantly, without losing the image filter or the counter.
+- **Guard speckle cleanup**: Guard is LPZ's original again; a separate pass right after it removes the fixed 1-2 px dots it could leave on fine textures, without touching the character, edges or text.
+- **Sharpening and Color are independent switches**, and sharpening no longer boosts isolated bright/dark dots or leaves halos next to them.
+- **Notifications like VI-Patch**: simple PS5 debug notifications plus a klog copy, instead of the system notification centre.
+- The menu shows when a filter change still has to be applied ("Close the menu to apply the change"); "Filter applied" when it is done.
+- `docs/porting`: the per-file patches are regenerated against the working tree, so they never lag behind.
+
 ## What it does
 
 - **Frame generation** (from LPZ Framegen): MihawkGen on the console's GPU, with Guard (motion-vector / depth fixes), or the optional Lossless generator if you provide your own Lossless Scaling files through the LPZ builder.

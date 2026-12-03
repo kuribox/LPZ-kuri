@@ -427,7 +427,7 @@ static void ui_build(void) {
 
 /* ---- menu bonito: a vista (linhas do painel) a partir do estado do menu */
 #ifndef LPZ_VERSION
-#define LPZ_VERSION "v1.0"
+#define LPZ_VERSION "v1.1"
 #endif
 #include "menu_draw.h"
 static const char *combo_pretty(int i) {   /* "L1+R1+Right" -> "L1 + R1 + Right" */
