@@ -1373,7 +1373,7 @@ int main(void) {
             double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
             { int u60 = g_unlock_mode && hz > 20 && hz < 90;   /* [unified] pantalla a 60 Hz con desbloqueo: el juego corre libre y la frame gen genera solo si la cola de la pantalla tiene sitio */
-              if (u60 != g_u60) { g_u60 = u60; SETI(unlock60, u60); fprintf(f, "t=%d tela %.0f Hz con desbloqueo: %s\n", t, hz, u60 ? "el juego corre libre, la frame gen genera mientras la cola de la pantalla lo permite" : "modo normal (2 trocas por cuadro)"); } }
+              if (u60 != g_u60) { g_u60 = u60; { if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; } uint64_t tpf = u60 ? (uint64_t)(16.6667 * 1000.0 * g_tsc_mhz) : 0; kernel_proc_copyin(pid, &tpf, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, u60_tpf), 8); } SETI(unlock60, u60); fprintf(f, "t=%d tela %.0f Hz con desbloqueo: %s\n", t, hz, u60 ? "el juego corre libre, la frame gen genera mientras la cola de la pantalla lo permite" : "modo normal (2 trocas por cuadro)"); } }
             if (hz >= 110 && g_unlock_mode && g_ul_cap60 && !g_ul_hdmi_ours && !g_ul_div_done) {   /* [unified] 120 Hz negociado por VI-Patch: los divisores los pongo yo (idempotentes) */
               g_ul_div_done = 1; ul_dividers(pid, f); }
             if (hz > 90 && !g_unlock_mode && !hz120_warned) { hz120_warned = 1;

@@ -185,9 +185,14 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
             s->dbl_acc = acc;
           } else s->dbl_acc = 0;
           int32_t lim = s->fila_max;   /* (30/11) sempre 2 trocas por quadro do jogo: gerado + real, ou o real 2x */
-          if (s->unlock60 && s->rate_mode) {           /* [unified] no se frena el juego: si la cola ya tiene pendientes, este cuadro no genera (1 troca) */
-            if ((int32_t)pend >= (lim > 0 ? lim : 2)) skipgen = 1;
-            late = 0;
+          if (s->unlock60 && s->rate_mode && s->u60_tpf && before) {   /* [unified] 60 Hz + desbloqueo: el juego corre libre; la pantalla consume 1 actualizacion por tpf.
+             * Cada cuadro real gasta 1; los generados rellenan el resto hasta llenar los Hz (35 reales -> 25 generados -> 60; 45 -> 15; >=60 ninguno) */
+            int64_t tp = (int64_t)s->u60_tpf, dt = (int64_t)(now - before);
+            int64_t acc = dt > 6 * tp ? 0 : s->u60_acc + dt - tp;           /* pausa/carga: reinicia */
+            if (acc > 2 * tp) acc = 2 * tp;
+            if (acc < 0) acc = 0;
+            if (acc >= tp && (int32_t)pend < 3) { acc -= tp; } else skipgen = 1;
+            s->u60_acc = acc; late = 0;
           } else if (lim > 0 && s->fn_usleep && s->rate_mode) {
             /* (0019) piso: o jogo nao passa para a tela antes de min_ticks (28 ms) depois da liberacao anterior -> nunca
              * corre a 60 (velocidade 2x). O injetor so liga min_ticks enquanto a frame gen esta gerando quadros. */

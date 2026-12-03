@@ -92,7 +92,7 @@ static int g_hdr_opt = 1, g_hdr_boot = 1;   /* "hdr=1": frame gen tambem com o j
 static int g_vig_boot = 1;   /* o que valia quando o jogo abriu (o boot3 aplica na abertura) */
 static int g_weather_raw = 2;   /* [unified] weather_fix: 0 off, 1 siempre, 2 auto (cede si VI-Patch tiene el suyo); el menu no lo degrada a 1 al guardar */
 /* [unified] filtro de imagen (nitidez + color), independiente del generador. Pasos -10..10 en los deslizadores. */
-static struct { int on, mode, sharp, bri, con, sat, vib, tmp, gam, blk, wht, r, g, b; } g_fx = {0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static struct { int on, mode, sharp, bri, con, sat, vib, tmp, gam, blk, wht, r, g, b, col; } g_fx = {0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};   /* col: 1 = los ajustes de color se aplican, 0 = se ignoran (para comparar) */
 #define NFXS 9
 static const char *const FXS_NAME[NFXS] = {"Off", "1 (soft)", "2", "3", "4 (default)", "5", "6", "7", "8 (strong)"};
 static const float FXS_AMT[NFXS] = {0.0f, 0.35f, 0.6f, 0.9f, 1.2f, 1.6f, 2.1f, 2.7f, 3.5f};          /* Standard: unsharp de radio ~2 px: sale = e + k * (e - desenfoque) */
@@ -105,7 +105,8 @@ static uint32_t fx_pk(int a, int b, int c, int d) { return (uint32_t)(uint8_t)a 
 static void fx_words(uint32_t *w) {
   float amt = (g_fx.sharp > 0 && g_fx.sharp < NFXS) ? (g_fx.mode ? exp2f(-FXR_STOPS[g_fx.sharp]) : FXS_AMT[g_fx.sharp]) : 0.0f;
   w[0] = g_fx.on ? 0x46584F4Eu : 0u;
-  w[1] = fx_pk(g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib); w[2] = fx_pk(g_fx.tmp, g_fx.gam, g_fx.blk, g_fx.wht); w[3] = fx_pk(g_fx.r, g_fx.g, g_fx.b, 0);
+  if (g_fx.col) { w[1] = fx_pk(g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib); w[2] = fx_pk(g_fx.tmp, g_fx.gam, g_fx.blk, g_fx.wht); w[3] = fx_pk(g_fx.r, g_fx.g, g_fx.b, 0); }
+  else w[1] = w[2] = w[3] = 0;   /* color neutro */
   memcpy(&w[4], &amt, 4); w[5] = (uint32_t)(g_fx.mode ? 1 : 0);
 }
 static void fx_reset_colors(void) { g_fx.bri = g_fx.con = g_fx.sat = g_fx.vib = g_fx.tmp = g_fx.gam = g_fx.blk = g_fx.wht = g_fx.r = g_fx.g = g_fx.b = 0; }
@@ -145,6 +146,7 @@ static void settings_load(void) {
       if (cfg_int(l, "weather_fix", &v)) { g_weather = v != 0; g_weather_raw = v < 0 || v > 2 ? 2 : v; }
       if (cfg_int(l, "payload_off", &v)) g_payload_off = v != 0;   /* [unified] */
       if (cfg_int(l, "filtro", &v)) g_fx.on = v != 0;   /* [unified] filtro de imagen */
+      if (cfg_int(l, "filtro_color", &v)) g_fx.col = v != 0;
       if (cfg_int(l, "filtro_nitidez", &v)) g_fx.sharp = v < 0 ? 0 : v >= NFXS ? NFXS - 1 : v;
       if (cfg_int(l, "filtro_brillo", &v)) g_fx.bri = v < -10 ? -10 : v > 10 ? 10 : v;
       if (cfg_int(l, "filtro_contraste", &v)) g_fx.con = v < -10 ? -10 : v > 10 ? 10 : v;
@@ -188,8 +190,8 @@ static void settings_save(void) {
   if (c) {
     fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nno_vignette=%d\nweather_fix=%d\nnetwork=%d\nunlock=%d\npayload_off=%d\n",
             g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], !g_set.gfx, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_no_vig, g_weather_raw, g_network, g_unlock, g_payload_off);
-    fprintf(c, "filtro=%d\nfiltro_nitidez=%d\nfiltro_brillo=%d\nfiltro_contraste=%d\nfiltro_saturacion=%d\nfiltro_vibrance=%d\nfiltro_temperatura=%d\nfiltro_gamma=%d\nfiltro_modo=%d\nfiltro_negros=%d\nfiltro_blancos=%d\nfiltro_rojo=%d\nfiltro_verde=%d\nfiltro_azul=%d\nhz120=%d\n",
-            g_fx.on, g_fx.sharp, g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib, g_fx.tmp, g_fx.gam, g_fx.mode, g_fx.blk, g_fx.wht, g_fx.r, g_fx.g, g_fx.b, g_hz120);
+    fprintf(c, "filtro=%d\nfiltro_nitidez=%d\nfiltro_brillo=%d\nfiltro_contraste=%d\nfiltro_saturacion=%d\nfiltro_vibrance=%d\nfiltro_temperatura=%d\nfiltro_gamma=%d\nfiltro_modo=%d\nfiltro_negros=%d\nfiltro_blancos=%d\nfiltro_rojo=%d\nfiltro_verde=%d\nfiltro_azul=%d\nfiltro_color=%d\nhz120=%d\n",
+            g_fx.on, g_fx.sharp, g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib, g_fx.tmp, g_fx.gam, g_fx.mode, g_fx.blk, g_fx.wht, g_fx.r, g_fx.g, g_fx.b, g_fx.col, g_hz120);
     fclose(c);
   }
 }
@@ -222,7 +224,7 @@ static void ui_action(int row, int sel, const char *label) {
 }
 
 /* duas paginas: 0 = principal, 1 = mais ajustes. Cada item tem 2 linhas de explicacao no rodape (linhas 12 e 13). */
-enum { AF_ON, AF_MODE, AF_SHARP, AF_COLORS, AF_RESET, AF_BACK, NFX };   /* [unified] pagina 2: filtro de imagen */
+enum { AF_ON, AF_MODE, AF_SHARP, AF_COL, AF_COLORS, AF_RESET, AF_BACK, NFX };   /* [unified] pagina 2: filtro de imagen */
 enum { AC_BRI, AC_CON, AC_SAT, AC_VIB, AC_TMP, AC_GAM, AC_BLK, AC_WHT, AC_R, AC_G, AC_B, AC_RESET, AC_BACK, NFC };   /* pagina 3: color */
 enum { IT_FG, IT_GEN, IT_PRESET, IT_ADV, IT_POWER, IT_CLOSE, NMAIN };   /* (0025) Report e (0026) Motion blur foram para More settings */
 /* (0026) More settings: primeiro o que o Custom usa, depois o resto */
@@ -275,12 +277,14 @@ static void ui_build(void) {
     ui_item(1, g_sel == AF_ON, "Image filter", g_fx.on ? "On" : "Off");
     ui_item(2, g_sel == AF_MODE, "Sharpen mode", FXM_NAME[g_fx.mode]);
     ui_item(3, g_sel == AF_SHARP, "Sharpen", FXS_NAME[g_fx.sharp]);
-    ui_action(4, g_sel == AF_COLORS, "Color adjustments  >");
-    ui_action(5, g_sel == AF_RESET, "Reset to default");
+    ui_item(4, g_sel == AF_COL, "Color filter", g_fx.col ? "On" : "Off");
+    ui_action(5, g_sel == AF_COLORS, "Color adjustments  >");
+    ui_action(6, g_sel == AF_RESET, "Reset to default");
     switch (g_sel) {
     case AF_ON: h1 = "Sharpen + color on the final image."; h2 = "Works with any generator. SDR only."; break;
     case AF_MODE: h1 = "Standard: strong, local-contrast sharpen."; h2 = "FSR (RCAS): AMD FSR1's sharpen pass, subtler."; break;
     case AF_SHARP: h1 = "Sharpens every frame (real and generated)."; h2 = "Takes effect right away."; break;
+    case AF_COL: h1 = "On/Off for ALL the color adjustments below,"; h2 = "to compare with and without. Values are kept."; break;
     case AF_RESET: h1 = "Sharpen back to 4 / Standard, colors to 0."; h2 = "The On/Off switch is not changed."; break;
     default: h1 = "Brightness, contrast, color, blacks, whites."; break;
     }
@@ -390,6 +394,7 @@ static void menu_view(struct md_view *v) {
     ROW(MD_TOGGLE, g_sel == AF_ON, (uint8_t)g_fx.on, 0, 0, 0, 0, "Image filter", 0);
     ROW(MD_VALUE, g_sel == AF_MODE, 0, 0, 0, (uint8_t)off, 0, "Sharpen mode", FXM_NAME[g_fx.mode]);
     ROW(MD_VALUE, g_sel == AF_SHARP, 0, NFXS - 1, (int8_t)(g_fx.sharp - 1), (uint8_t)off, 0, "Sharpen", FXS_NAME[g_fx.sharp]);
+    ROW(MD_TOGGLE, g_sel == AF_COL, (uint8_t)g_fx.col, 0, 0, (uint8_t)off, 0, "Color filter (on / off, keeps your values)", 0);
     ROW(MD_LINK, g_sel == AF_COLORS, 3, 0, 0, 0, 0, "Color adjustments", 0);
     ROW(MD_ACTION, g_sel == AF_RESET, 1, 0, 0, 0, 0, "Reset to default", 0);   /* on = 1: sin confirmacion en la web */
     if (*msg) { ROW(MD_HELP, 0, 0, 0, 0, 0, 1, msg, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, "", 0); }
@@ -471,6 +476,7 @@ static void fx_change(int sel, int d, uint32_t pressed) {   /* pagina 2 */
   switch (sel) {
   case AF_ON: g_fx.on = !g_fx.on; snprintf(g_msg, sizeof g_msg, "  %s", g_fx.on ? "Filter on (switches in a moment)" : "Filter off (switches in a moment)"); break;
   case AF_MODE: g_fx.mode = !g_fx.mode; break;
+  case AF_COL: g_fx.col = !g_fx.col; break;   /* vale al instante: los colores van en las palabras de UI */
   case AF_SHARP: g_fx.sharp = (g_fx.sharp + NFXS + d) % NFXS; break;
   case AF_COLORS: if (pressed & (BT_CROSS | BT_RIGHT)) { g_page = 3; g_sel = 0; } break;
   case AF_RESET: if (pressed & BT_CROSS) { fx_reset_all(); snprintf(g_msg, sizeof g_msg, "  Filter settings back to default"); } break;
