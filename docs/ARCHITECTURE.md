@@ -144,3 +144,8 @@ No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (
   El modo de nitidez (Standard/FSR) no cuenta para el preset.
 - **Graficos**: low_shadows / low_reflections / low_volumetric en config.txt, aplicados por boot3 (SH_FIX, RF_FIX, VOL_FIX). Sin las claves, salen de gfx_leve.
 - **Salida**: build/Kuri-LPZ.elf.
+
+## Unlock solo a 120 Hz, deteccion del juego tras cerrarlo
+- 60 Hz + unlock + frame gen queda en 30 reales + 30 generados: documentado como limitacion; los presets 60 Hz van sin unlock; aviso en el menu y la web.
+- Launcher: tras cerrar el juego espera 2 s (antes 10) y relanza boot3. find_game (launcher y boot3) ignora procesos zombi o saliendo y deja margen en sysctl.
+  Antes: si el jugador volvia a entrar en esos 10 s, o el proceso viejo seguia como zombi, boot3 veia "el juego ya abierto", salia y esa sesion quedaba sin el mod.

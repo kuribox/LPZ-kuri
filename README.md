@@ -42,9 +42,10 @@ Details: `docs/ARCHITECTURE.md` and `docs/overlaps.md`.
 | FPS unlock (timer / frame-lock globals, 1/3000 s, requested frame lock), HDMI 120 Hz request | **gk-lpz** (gangouskhan), from **HSgod**'s FPS Unlocker; HDMI 120 Hz method originally by **illusionyy** |
 | Code moved to `.eh_frame`, state relocation, region checks, shared-site policy | this project |
 | Unlock and 120 Hz as independent options | this project |
-| 60 Hz unlock: reaching 60 on screen comes first, then as many real frames as possible (time credit + flip-queue guard that is relaxed when 2 refreshes behind) | this project *(untested)* |
+| FPS unlock + frame generation: **works well only at 120 Hz** (one generated frame per real one). At 60 Hz the game ends up at 30 real FPS with frame generation filling to 60, so the unlock gives nothing there; the 60 Hz presets leave it off | this project |
 | Resolution Off / 50 / 55 / 60 | this project |
-| Presets 60 Hz + Filter / 60 Hz / 120 Hz + Filter / 120 Hz / Custom (unlock on; 120 Hz output only in the 120 Hz ones; "+ Filter" = image filter on, sharpen 8, color look) | this project |
+| Presets 60 Hz + Filter / 60 Hz (game at 30 + frame gen, no unlock) / 120 Hz + Filter / 120 Hz (unlock + 120 Hz output) / Custom; "+ Filter" = image filter on, sharpen 8, color look | this project |
+| Launcher goes back to waiting for the game 2 s after it closes and ignores the closing (zombie) game process | this project |
 | Low shadows / low reflections / low volumetrics as separate switches | patch sites from **HSgod**'s FPS Unlocker (`low_shadows=1`, `low_reflections=1`, `low_volumetric=1`) |
 | Weather fix and vignette patches removed (left to VI-Patch) | this project |
 | Tabbed in-game menu (L1 / R1 switch tabs) | this project |
@@ -76,6 +77,8 @@ sh tools/build_all.sh        # runs the checks and writes build/Kuri-LPZ.elf
 The image-filter and counter shaders are pre-built into `source/mihawk/fx_k.h` and `overlay2_k.h`. To regenerate them: `cd tools/fx && npm i @webgpu/glslang && node build_fx.mjs && node build_ov.mjs` (uses LPZ's `builder/lpz_psbc.js`).
 
 ## Known limitations
+
+- **FPS unlock + frame generation only works well at 120 Hz.** At 60 Hz the display can only take 60 frames per second and every generated frame competes with the real ones for the same flip queue and buffers, so the game gets held at 30 real FPS (frame generation fills to 60). Use the 120 Hz presets for unlocked FPS with frame generation, or the 60 Hz presets (no unlock) on a 60 Hz TV.
 
 - The image filter is SDR only, and not available with resolution "Off" (that mode has no Guard pipe).
 - Sharpen can add visible noise on a game image that is already upscaled; use a lower level.

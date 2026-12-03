@@ -27,8 +27,11 @@ static void notify(const char *msg) {
 static pid_t find_game(void) {
   int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0}; size_t sz = 0; pid_t found = -1;
   if (sysctl(mib, 4, NULL, &sz, NULL, 0)) return -1;
-  void *buf = malloc(sz); if (!buf || sysctl(mib, 4, buf, &sz, NULL, 0)) return -1;
-  for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; p += ki->ki_structsize;
+  sz += 16 * 1024;   /* [unified] procesos nuevos entre las dos llamadas: sin margen la 2a fallaba y el juego "desaparecia" */
+  void *buf = malloc(sz); if (!buf) return -1;
+  if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
+  for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; if (ki->ki_structsize <= 0) break; p += ki->ki_structsize;
+    if (ki->ki_stat == 5 || (ki->ki_flag & 0x2000)) continue;   /* [unified] zombi (SZOMB) o saliendo (P_WEXIT): el juego que se esta cerrando no cuenta */
     app_info_t ai; memset(&ai, 0, sizeof ai);
     if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && !strcmp(ki->ki_comm, "eboot.bin") && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
   free(buf); return found;
@@ -195,7 +198,7 @@ int main(void) {
     while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
     if (ciclo > 1) {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem
                         * notificacao nesse meio: so depois de 10 s seguidos sem o jogo o boot3 volta a esperar, calado */
-      for (int quiet = 0; quiet < 10; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }
+      for (int quiet = 0; quiet < 2; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }   /* [unified] 2 s (antes 10): volver a esperar el juego enseguida */
       FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);
     }
     if (cfg_payload_off()) { logf2("interruptor general APAGADO: el launcher espera y no toca nada"); while (cfg_payload_off()) idle(2); logf2("interruptor general ENCENDIDO"); while (find_game() > 0) idle(2); }   /* [unified] */
@@ -238,7 +241,7 @@ int main(void) {
       notify("Kuri - LPZ: third buffer missing, frame generation not started");
     }
     /* 3. espera o jogo fechar */
-    while (find_game() == pid) { idle(2); if (!g_web_want && cfg_payload_off() && !replace_pending()) g_web_want = 1;
+    while (find_game() == pid) { idle(1); if (!g_web_want && cfg_payload_off() && !replace_pending()) g_web_want = 1;
       if (!access("/data/lpz/reload.req", F_OK)) {   /* [unified] "Reload" de la pagina web: el injector se retira (replace.req) y se vuelve a lanzar sin tocar el archivo de configuracion */
         remove("/data/lpz/reload.req"); logf2("recarga pedida desde la web");
         FILE *rq = fopen("/data/lpz/replace.req", "w"); if (rq) { fprintf(rq, "%d\n", getpid()); fclose(rq); }
@@ -249,7 +252,6 @@ int main(void) {
       } }   /* [unified] apagado desde la web con el juego abierto: el injector se retira y la pagina vuelve al launcher */
     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
     g_web_want = 1;
-    idle(2);
   }
   return 0;
 }

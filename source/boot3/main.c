@@ -58,6 +58,7 @@ static pid_t find_game(void) {
   if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
   for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; if (ki->ki_structsize <= 0) break; p += ki->ki_structsize;
     if (strcmp(ki->ki_comm, "eboot.bin")) continue;
+    if (ki->ki_stat == 5 || (ki->ki_flag & 0x2000)) continue;   /* [unified] zombi (SZOMB) o saliendo (P_WEXIT): el juego que se esta cerrando no cuenta */
     app_info_t ai; memset(&ai, 0, sizeof ai);
     if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
   free(buf); return found;

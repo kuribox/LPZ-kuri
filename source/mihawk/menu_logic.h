@@ -63,10 +63,10 @@ static const int MODO_CICLO[] = {6, 7, 1, 0};
 struct preset { const char *name, *d1, *d2; int fx, blur, unlock, hz, filt; };   /* filt: 1 = filtro encendido con nitidez 8 y el color de PRESET_COLOR */   /* [unified] unlock/hz: desbloqueo de FPS y salida a 120 Hz */
 /* O preset so escolhe as correcoes de imagem (chaves do Guard, fx) e o motion blur; o gerador e escolhido a parte. */
 static const struct preset PRESETS[] = {
-  {"60 Hz + Filter",  "Unlocked FPS, frame gen fills up to 60.",  "Sharpen 8 + color look. For 60 Hz TVs.",   49, 0, 1, 0, 1},   /* [unified] */
-  {"60 Hz",           "Unlocked FPS, frame gen fills up to 60.",  "No image filter. For 60 Hz TVs.",          49, 0, 1, 0, 0},
-  {"120 Hz + Filter", "120 Hz output, one generated per real.",   "Sharpen 8 + color look. Needs 120 Hz TV.",  49, 0, 1, 1, 1},
-  {"120 Hz",          "120 Hz output, one generated per real.",   "No image filter. Needs a 120 Hz TV.",      49, 0, 1, 1, 0},
+  {"60 Hz + Filter",  "Game at 30 + frame gen = 60. No unlock.",  "Sharpen 8 + color look. For 60 Hz TVs.",   49, 0, 0, 0, 1},   /* [unified] a 60 Hz el unlock no da reales extra con frame gen */
+  {"60 Hz",           "Game at 30 + frame gen = 60. No unlock.",  "No image filter. For 60 Hz TVs.",          49, 0, 0, 0, 0},
+  {"120 Hz + Filter", "Unlocked FPS, one generated per real.",    "Sharpen 8 + color look. Needs 120 Hz TV.",  49, 0, 1, 1, 1},
+  {"120 Hz",          "Unlocked FPS, one generated per real.",    "No image filter. Needs a 120 Hz TV.",      49, 0, 1, 1, 0},
   {"Custom",          "Your own mix, set in More settings:",      "fixes, blur, FPS unlock, 120 Hz, filter.", -1, 0, -1, -1, -1},
 };
 #define NPRESET 5
@@ -370,7 +370,7 @@ static void ui_build(void) {
     case AV_FPS: h1 = "Shows the frame rate in the corner."; break;
     case AV_WEATHER: h1 = "Rain, storms, fog and seasons (Classic fix)."; h2 = "Off: use VI-Patch's Weather fix. Needs a game restart."; break;
     case AV_HZ120: h1 = "Asks the TV for 120 Hz. Independent of FPS unlock."; h2 = "Needs a game restart."; break;
-    case AV_UNLOCK: h1 = "Game at up to 60 real FPS (frame gen fills 120 Hz)."; h2 = "VI-Patch 60 FPS / 120 Hz win. Needs a game restart."; break;
+    case AV_UNLOCK: h1 = "With frame gen it only works well at 120 Hz."; h2 = "VI-Patch 60 FPS / 120 Hz win. Needs a game restart."; break;
     case AV_VIG: h1 = "The dark screen edges when driving/aiming."; h2 = "Off removes them. Needs a game restart."; break;
     case AV_HDR: h1 = "With PS5 HDR on: 60 FPS, fewer fixes."; h2 = "Turn PS5 HDR off for the best image."; break;
     case AV_CMENU: h1 = "Hold these buttons to open this menu."; h2 = "L3+R3 options avoid L1+R1 (cheat codes)."; break;
@@ -410,6 +410,7 @@ static void menu_view(struct md_view *v) {
     if (g_web_view) ROW(MD_TOGGLE, g_sel == IT_POWER, (uint8_t)!g_payload_off, 0, 0, 0, 0, "Payload enabled (master switch)", 0);   /* [unified] solo en la web */
     if (g_web_view || g_ovmenu) ROW(MD_ACTION, g_sel == IT_RELOAD, 1, 0, 0, 0, (uint8_t)(g_fb_fx || g_fb_modo), (g_fb_fx || g_fb_modo) ? "Reload (retry what was suspended)" : "Reload", 0);   /* [unified] */
     if (g_ovmenu && !g_web_view && (g_fb_fx || g_fb_modo)) ROW(MD_HELP, 0, 0, 0, 0, 0, 1, fb_short(), 0);
+    if (g_unlock && !g_hz120 && g_set.fg) ROW(MD_HELP, 0, 0, 0, 0, 0, 1, "Unlock + frame gen works well only at 120 Hz", 0);   /* [unified] */
     ROW(MD_TOGGLE, g_sel == IT_FG, (uint8_t)g_set.fg, 0, 0, 0, 0, "Frame generation", 0);
     ROW(MD_VALUE, g_sel == IT_GEN, 0, 0, 0, (uint8_t)!lossless_ready(), 0, "Generator", gen_name());   /* cinza: Lossless indisponivel */
     if (g_hdr_now) {   /* HDR: so o Performance existe (as outras correcoes e o blur precisam dos vetores do jogo) */
@@ -584,8 +585,9 @@ static void menu_change(int page, int sel, uint32_t pressed) {
   case AV_SHARP: g_set.sharp = (g_set.sharp + NSHARP + d) % NSHARP; break;
   case AV_FILA: g_set.fila = g_set.fila == 2 ? 3 : 2; break;
   case AV_FPS: g_set.fps = !g_set.fps; break;
-  case AV_HZ120: g_hz120 = !g_hz120; if (g_hz120 != g_hz120_boot) snprintf(g_msg, sizeof g_msg, "  120 Hz applies after game restart"); break;
-  case AV_UNLOCK: g_unlock = !g_unlock; if (g_unlock != g_unlock_boot) snprintf(g_msg, sizeof g_msg, "  FPS unlock applies after game restart"); break;
+  case AV_HZ120: g_hz120 = !g_hz120; if (g_unlock && !g_hz120) snprintf(g_msg, sizeof g_msg, "  Unlock + frame gen works well only at 120 Hz"); else if (g_hz120 != g_hz120_boot) snprintf(g_msg, sizeof g_msg, "  120 Hz applies after game restart"); break;
+  case AV_UNLOCK: g_unlock = !g_unlock; if (g_unlock && !g_hz120) snprintf(g_msg, sizeof g_msg, "  Unlock + frame gen works well only at 120 Hz");
+    else if (g_unlock != g_unlock_boot) snprintf(g_msg, sizeof g_msg, "  FPS unlock applies after game restart"); break;
   case AV_WEATHER: g_weather = !g_weather; g_weather_raw = g_weather; if (g_weather != g_weather_boot) snprintf(g_msg, sizeof g_msg, "  Weather fix applies after game restart"); break;
   case AV_VIG: g_no_vig = !g_no_vig; if (g_no_vig != g_vig_boot) snprintf(g_msg, sizeof g_msg, "  Vignette applies after game restart"); break;
   case AV_HDR: g_hdr_opt = !g_hdr_opt; snprintf(g_msg, sizeof g_msg, "  HDR option applies after game restart"); break;
