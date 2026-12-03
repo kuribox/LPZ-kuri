@@ -150,5 +150,6 @@ No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (
 - Launcher: tras cerrar el juego espera 2 s (antes 10) y relanza boot3. find_game (launcher y boot3) ignora procesos zombi o saliendo y deja margen en sysctl.
   Antes: si el jugador volvia a entrar en esos 10 s, o el proceso viejo seguia como zombi, boot3 veia "el juego ya abierto", salia y esa sesion quedaba sin el mod.
 
-## Pestana VI-Patch
-- Detecta VI-Patch por `/data/vi-patch/vipatch.txt`; sin el archivo no hay pestana (`npages()` = 4). Opciones leidas del archivo, edicion de una sola linea. Recarga = matar el proceso `vi-patch*` + enviar el ELF a 127.0.0.1:9021 (ver docs/PORTING.md 3.10). Sin verificar en consola: el nombre del proceso de VI-Patch en `sysctl` y las rutas donde esta su ELF.
+## Pestana VI-Patch y Guard opcional
+- Pestana VI-Patch: solo si existe `/data/vi-patch/vipatch.txt`; edita una linea por cambio. El boton de recarga se quito (no hacia falta).
+- Guard opcional (`guard=0`): `want_kind()` devuelve el pipe 0 con MihawkGen; sin Guard no hay filtro de imagen ni motion blur. Ver docs/PORTING.md 3.10b.

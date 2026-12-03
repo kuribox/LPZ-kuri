@@ -86,7 +86,7 @@ static void web_serve(int s) {
     if (req[0] == 'P') {
       const char *k = strstr(req, "k="); char kc = k ? k[2] : 0;
       uint32_t bt = kc == 'r' ? BT_RIGHT : kc == 'l' ? BT_LEFT : kc == 'x' ? BT_CROSS : 0;
-      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && (sl == AF_BACK || sl == AF_COLORS)) || (p == 3 && sl == AC_BACK) || (p == 1 && sl == AV_REPORT) || (p == 4 && sl == g_vp_n + 1);   /* paginas: na propria pagina */
+      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && (sl == AF_BACK || sl == AF_COLORS)) || (p == 3 && sl == AC_BACK) || (p == 1 && sl == AV_REPORT) || (p == 4 && sl == g_vp_n);   /* paginas: na propria pagina */
       if (bt && !skip) { int gp = g_page, gs = g_sel; menu_change(p, sl, bt); g_page = gp; g_sel = gs;
         if (!p && sl == IT_GEN && !g_menu_open && lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Switching generator...");
         web_after(); }

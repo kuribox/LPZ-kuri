@@ -113,11 +113,15 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 ### 3.9 Deteccion del juego al cerrarlo y reabrirlo
 - `auto/main.c` y `boot3/main.c` `find_game()`: `sz += 16*1024` en el `sysctl` y se ignoran procesos zombi (`ki_stat == 5`) o saliendo (`ki_flag & 0x2000`). El launcher vuelve a vigilar 2 s despues de cerrarse el juego (antes 10 s) y el bucle de espera cierra con `idle(1)`. `game_leaving()` de LPZ se conserva.
 
-### 3.10 Pestana VI-Patch (editar su vipatch.txt y recargarlo)
-- **Que**: quinta pestana, solo si existe `/data/vi-patch/vipatch.txt`. Lista las opciones del propio archivo (nombre=0/1) como interruptores, reescribe solo la linea cambiada (comentarios y orden intactos, via archivo temporal + `rename`) y tiene la fila *VI-Patch: reload payload*.
-- **Recargar**: busca `vi-patch.elf` (`VP_ELF_PATHS` o `vipatch_elf=` en config.txt; si no esta, no toca nada), mata el proceso de VI-Patch (`ki_comm`/`ki_tdname` empiezan por `vi-patch`; VI-Patch se nombra asi con `thr_set_name`), espera a que se libere su puerto UDP 47991 y manda el ELF a `127.0.0.1:9021` (el mismo cargador que usa VI-Patch para su radio); luego espera a que vuelva a ocupar el puerto.
-- **Donde**: `source/shared/vipatch_cfg.h` (todo lo de VI-Patch: `vp_load`, `vp_save`, `vp_running`, `vp_reload`), `menu_logic.h` (`npages()`, `page_items()`, `vp_win()` ventana de 11 opciones, `vp_change`, pagina 4 en `ui_build`/`menu_view`/`menu_change`/`menu_tab`), `menu_draw.h` (`MD_TABS[5]`, `np`, anchos de pestana segun el texto, `md_view.r[40]`), `web_menu.h` (`np`, `page_items`, `vp_refresh` en cada pedido) y `web_page.html` (`TABS`, `j.np`).
-- **Rehacer**: si VI-Patch cambia el nombre de su archivo/ruta, `VP_CFG`; si cambia su puerto de cierre o el nombre del proceso, `VP_LOCK_PORT`/`vp_find_pid`. Al cambiar el numero de pestanas, mantener `npages()` como unica fuente. La web muestra todas las opciones; el menu del juego una ventana de 11.
+### 3.10 Pestana VI-Patch (editar su vipatch.txt)
+- **Que**: quinta pestana, solo si existe `/data/vi-patch/vipatch.txt`. Lista las opciones del propio archivo (nombre=0/1) como interruptores y reescribe solo la linea cambiada (comentarios y orden intactos, via archivo temporal + `rename`). No hay boton de recarga (se quito: no hacia falta).
+- **Donde**: `source/shared/vipatch_cfg.h` (`vp_installed`, `vp_load`, `vp_save`), `menu_logic.h` (`npages()`, `page_items()`, `vp_win()` ventana de 12 opciones, `vp_change`, pagina 4 en `ui_build`/`menu_view`/`menu_change`/`menu_tab`), `menu_draw.h` (`MD_TABS[5]`, `np`, anchos de pestana segun el texto, `md_view.r[40]`), `web_menu.h` (`np`, `page_items`, `vp_refresh` en cada pedido) y `web_page.html` (`TABS`, `j.np`).
+- **Rehacer**: si VI-Patch cambia el nombre/ruta de su archivo, `VP_CFG`. Al cambiar el numero de pestanas, mantener `npages()` como unica fuente.
+
+### 3.10b Guard opcional (MihawkGen)
+- **Que**: `guard=0|1` en `config.txt` (defecto 1) y fila *Guard* en la pagina Main. Sin Guard = pipe 0 (MihawkGen puro, el mismo de la resolucion Off). Con Lossless el Guard no se puede quitar (no hay pipe Lossless sin Guard en este fork; el de gk-lzp-lsfg usa otro builder).
+- **Donde**: `main.c` `want_kind()` (`modo == 7 && !g_guard` -> `0u`) y el revert tras un cambio fallido de pipe (`g_guard` vuelve a su valor anterior; ojo con `K2M[0]`); `menu_logic.h`: `g_guard`, `guard_eff()`, `IT_GUARD` (enum, texto, `menu_view`, `menu_change`, `item_hidden` en HDR), ayuda del filtro (`AF_ON`) y `settings_load/save`.
+- **Efecto secundario**: kind 0 no emite el filtro de imagen ni el motion blur (`lsfg_build.h` solo construye listas para kinds >= 1).
 
 ### 3.11 Nombre, version, sin avisos de LPZ
 - Nombre *Kuri - LPZ*, version `v1.0` (avisos, cabecera web, cabecera del menu), sin comprobacion de versiones (el comentario esta en `auto/main.c` ~linea 104), sin "Report a problem". Al portar, mantener el nombre en los textos nuevos de LPZ.
