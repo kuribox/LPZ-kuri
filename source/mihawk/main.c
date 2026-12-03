@@ -46,9 +46,12 @@ int sceNotificationSend(int userId, bool isLogged, const char *payload);
 #ifndef LPZ_VERSION
 #define LPZ_VERSION "v1.0"
 #endif
+#include "../shared/notify_cfg.h"
 static void notify(const char *msg) {
   char buf[512];
   char mv[300]; if (!strncmp(msg, "Kuri - LPZ", 10)) { snprintf(mv, sizeof mv, "Kuri - LPZ " LPZ_VERSION "%s", msg + 10); msg = mv; }   /* versao em toda notificacao */
+  klog_printf("[Kuri-LPZ] %s\n", msg);   /* [unified] aviso -> klog; el emergente solo con notify=1 */
+  if (!kuri_popups()) return;
   snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
   sceNotificationSend(0xFE, true, buf);
 }
@@ -1297,6 +1300,7 @@ int main(void) {
         guard_set(s.pipe_kind); notify("Kuri - LPZ: applying the image filter, one moment...");
         int r = pipe_switch(pid, f, &s, s.pipe_kind);
         notify(r ? "Kuri - LPZ: image filter ready" : "Kuri - LPZ: ERROR - the image filter failed. Suspended (settings kept). Use Reload on the web page");
+        snprintf(g_msg, sizeof g_msg, r ? "  Filter applied" : "  Filter failed: suspended (Reload)");   /* [unified] sin aviso emergente: se ve en el menu */
         if (!r) { g_fx.on = 0; g_fb_fx = 1; susp_save(); pipe_switch(pid, f, &s, s.pipe_kind); }
         ui_push(pid); RD(); t_switch = t; gen_switch = s.gen_frames;
       }

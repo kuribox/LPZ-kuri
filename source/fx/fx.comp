@@ -44,7 +44,14 @@ vec3 grade(vec3 c) {
 	return c;
 }
 vec3 L(ivec2 q) { return imageLoad(img, clamp(q, ivec2(0), SZ - 1)).rgb; }
-void cnt(vec3 v, float le, inout int up, inout int dn) { float dl = le - dot(v, vec3(0.2126, 0.7152, 0.0722)); up += dl > 0.03 ? 1 : 0; dn += dl < -0.03 ? 1 : 0; }   // vecino mas oscuro / mas claro que el pixel
+// vecino de la cruz "suelto": difiere mucho del pixel y sus 2 vecinos "de caballo" de ese lado no le acompanan (un punto o una linea de 1 px
+// pegada al pixel, no un borde, donde esos dos tambien estan al otro lado). Un vecino asi no cuenta: no deja halo alrededor del punto.
+vec3 nbr(vec3 v, vec3 k1, vec3 k2, vec3 e, float le) {
+	const vec3 W3 = vec3(0.2126, 0.7152, 0.0722);
+	float od = abs(dot(v, W3) - le);
+	float fd = max(abs(dot(k1, W3) - le), abs(dot(k2, W3) - le));
+	return (od > 0.12 && fd < 0.5 * od) ? e : v;
+}
 
 void main() {
 	ivec2 g = ivec2(gl_GlobalInvocationID.xy);
@@ -66,39 +73,34 @@ void main() {
 	vec3 b0 = L(p + ivec2(0, -1)), d0 = L(p + ivec2(-1, 0)), f0 = L(p + ivec2(1, 0)), h0 = L(p + ivec2(0, 1));
 	vec3 n0 = L(p + ivec2(-2, -1)), n1 = L(p + ivec2(2, -1)), n2 = L(p + ivec2(-2, 1)), n3 = L(p + ivec2(2, 1));
 	vec3 n4 = L(p + ivec2(-1, -2)), n5 = L(p + ivec2(1, -2)), n6 = L(p + ivec2(-1, 2)), n7 = L(p + ivec2(1, 2));
-	vec3 mn = min(min(min(b0, d0), min(f0, h0)), e);
-	vec3 mx = max(max(max(b0, d0), max(f0, h0)), e);
 	const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
-	// Puntos sueltos (destellos de sangre mojada, brillos de 1 px): el pixel es mas claro (o mas oscuro) que casi todos sus 12 vecinos.
-	// Un borde o una linea no: tienen vecinos de los dos lados. En un punto suelto la nitidez no suma nada y solo lo resalta:
-	// ahi se le quita casi toda la fuerza (el resto de la imagen conserva la suya; en Standard la fuerza ahi baja a 0.4 como maximo).
-	float le = dot(e, LW); int up = 0, dn = 0;
-	cnt(b0, le, up, dn); cnt(d0, le, up, dn); cnt(f0, le, up, dn); cnt(h0, le, up, dn);
-	cnt(n0, le, up, dn); cnt(n1, le, up, dn); cnt(n2, le, up, dn); cnt(n3, le, up, dn);
-	cnt(n4, le, up, dn); cnt(n5, le, up, dn); cnt(n6, le, up, dn); cnt(n7, le, up, dn);
-	float iso = smoothstep(0.66, 0.9, float(max(up, dn)) / 12.0);
-	// Un vecino no puede arrastrar al pixel mas de TCL: un punto brillante (o un hueco) de al lado ya no crea un halo oscuro (o claro)
-	// alrededor. Con diferencias normales (textura, bordes suaves) no cambia nada.
-	const float TCL = 0.14;
-	vec3 lo = e - TCL, hi = e + TCL;
-	vec3 b = clamp(b0, lo, hi), d = clamp(d0, lo, hi), f = clamp(f0, lo, hi), h = clamp(h0, lo, hi);
+	float le = dot(e, LW);
+	// 1) Punto suelto (destello de sangre mojada, brillo de 1 px): el pixel es mas claro (o mas oscuro) que sus 4 vecinos de la cruz a la vez.
+	//    Una linea o un borde no: tienen un vecino igual. En un punto la nitidez solo lo resalta: se le quita casi toda la fuerza.
+	float pk = min(min(le - dot(b0, LW), le - dot(d0, LW)), min(le - dot(f0, LW), le - dot(h0, LW)));
+	float vl = min(min(dot(b0, LW) - le, dot(d0, LW) - le), min(dot(f0, LW) - le, dot(h0, LW) - le));
+	float iso = smoothstep(0.04, 0.12, max(pk, vl));
+	// 2) Pixel de al lado de un punto: no se deja arrastrar por el (sin halo oscuro/claro alrededor del punto).
+	vec3 b = nbr(b0, n4, n5, e, le), d = nbr(d0, n0, n2, e, le), f = nbr(f0, n1, n3, e, le), h = nbr(h0, n6, n7, e, le);
+	vec3 mn = min(min(min(b, d), min(f, h)), e);
+	vec3 mx = max(max(max(b, d), max(f, h)), e);
 	if (ui.w[9] == 0u) {
 		// Standard: unsharp con desenfoque de radio ~2 px (4 vecinos de cruz + 8 de caballo); el sobreimpulso se limita al 30% del rango local
+		vec3 lo = e - 0.2, hi = e + 0.2;
 		vec3 k8 = clamp(n0, lo, hi) + clamp(n1, lo, hi) + clamp(n2, lo, hi) + clamp(n3, lo, hi)
 		        + clamp(n4, lo, hi) + clamp(n5, lo, hi) + clamp(n6, lo, hi) + clamp(n7, lo, hi);
 		vec3 blur = (b + d + f + h) * 0.125 + k8 * 0.0625;
 		vec3 lim = (mx - mn) * 0.3;
-		e = clamp(e + mix(amount, min(amount, 0.4), iso) * (e - blur), mn - lim, mx + lim);
+		e = clamp(e + mix(amount, min(amount, 0.08), iso) * (e - blur), mn - lim, mx + lim);
 	} else {
-		// FSR 1 RCAS (FidelityFX, MIT): amount = 2^-stops. Con los vecinos ya limitados (b, d, f, h)
-		mn = min(min(min(b, d), min(f, h)), e); mx = max(max(max(b, d), max(f, h)), e);
+		// FSR 1 RCAS (FidelityFX, MIT): amount = 2^-stops
 		vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
 		vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
 		vec3 lobeRGB = max(-hitMin, hitMax);
 		float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * amount;
 		// RCAS_DENOISE de FidelityFX: donde el pixel difiere mucho de la media de sus vecinos respecto al rango local es ruido: menos nitidez
-		float lb = dot(b, LW), ld = dot(d, LW), lf = dot(f, LW), lh = dot(h, LW), lc = dot(e, LW);
-		float nz = abs(0.25 * (lb + ld + lf + lh) - lc) / (max(max(lb, ld), max(max(lf, lh), lc)) - min(min(lb, ld), min(min(lf, lh), lc)) + 1e-4);
+		float lb = dot(b, LW), ld = dot(d, LW), lf = dot(f, LW), lh = dot(h, LW);
+		float nz = abs(0.25 * (lb + ld + lf + lh) - le) / (max(max(lb, ld), max(max(lf, lh), le)) - min(min(lb, ld), min(min(lf, lh), le)) + 1e-4);
 		lobe *= (1.0 - 0.35 * clamp(nz, 0.0, 1.0)) * (1.0 - 0.9 * iso);
 		e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
 	}

@@ -84,6 +84,7 @@ static int preset_guess(void);
  * Lossless.dll do proprio jogador quando o carregamento pelo DLL existir.) */
 static char g_pack_msg[96] = "built in";   /* resultado da carga do pacote (vai para o log) */
 static int lossless_ready(void) { return g_has_lsfg; }
+static int g_notify;   /* [unified] notify=1: avisos tambien como emergente (por defecto solo klog); se conserva al guardar */
 static int g_guard = 1;   /* [unified] guard=0: palabra 12 del menu con el bit 31 (el Guard y el motion blur salen sin hacer nada: queda el generador puro). Vale al instante y con MihawkGen y Lossless */
 static int g_lsh = 1, g_lrf = 0, g_lvol = 1, g_lsh_boot = 1, g_lrf_boot = 0, g_lvol_boot = 1, g_have_lg;   /* [unified] sombras / reflejos / volumetricos bajos (HSgod) */
 static int g_res_boot = 2, g_gfx_boot;                             /* resolucao com que o jogo abriu */
@@ -100,7 +101,7 @@ static const char *const FXS_NAME[NFXS] = {"Off", "1 (soft)", "2", "3", "4 (defa
 static const float FXS_AMT[NFXS] = {0.0f, 0.35f, 0.6f, 0.9f, 1.2f, 1.6f, 2.1f, 2.7f, 3.5f};          /* Standard: unsharp de radio ~2 px: sale = e + k * (e - desenfoque) */
 static const float FXR_STOPS[NFXS] = {0.0f, 1.6f, 1.3f, 1.0f, 0.7f, 0.45f, 0.25f, 0.1f, 0.0f};      /* FSR: RCAS de FidelityFX, escala = 2^-stops */
 static const char *const FXM_NAME[2] = {"Standard", "FSR (RCAS)"};
-static int g_fb_fx;
+static int g_fb_fx, g_fx_mount_want;   /* g_fx_mount_want: lo que esta montado en el pipe (lo fija el injector) */
 static int fx_want_mode(void) { return (!g_fb_fx && (g_fx.on || g_fx.col)) ? 2 : 0; }   /* 0 no, 2 = nitidez (2 fases) + color; la nitidez 0 = sale al instante: encender/apagar el filtro es lo unico que remonta */
 static uint32_t fx_pk(int a, int b, int c, int d) { return (uint32_t)(uint8_t)a | ((uint32_t)(uint8_t)b << 8) | ((uint32_t)(uint8_t)c << 16) | ((uint32_t)(uint8_t)d << 24); }
 /* las 6 palabras 4..9 del buffer UI que lee fx.comp: 4 = "FXON" (sin ella el kernel no hace nada), 5..7 = pasos -10..10 empaquetados (int8),
@@ -191,6 +192,7 @@ static void settings_load(void) {
       if (cfg_int(l, "hz120", &v)) g_hz120 = v != 0;   /* [unified] */
       if (cfg_int(l, "unlock", &v)) g_unlock = v != 0;   /* (0004, danidomi) 0 = correcao de clima embutida desligada */
       if (cfg_int(l, "guard", &v)) g_guard = v != 0;
+      if (cfg_int(l, "notify", &v)) g_notify = v != 0;
       if (cfg_int(l, "low_shadows", &v)) { g_lsh = v != 0; g_have_lg = 1; }
       if (cfg_int(l, "low_reflections", &v)) g_lrf = v != 0;
       if (cfg_int(l, "low_volumetric", &v)) g_lvol = v != 0;
@@ -227,8 +229,8 @@ static void settings_save(void) {
   if (c) {
     fprintf(c, "frame_gen=%d\npreset_v3=%d\nguard_fx=%d\nmotion_blur=%d\nmodo=%s\nres_pct=%d\ngfx_leve=%d\nnitidez=%d\nfila_max=%d\nfps_na_tela=%d\natalho_menu=%d\natalho_fg=%d\nfluxo=%d\nlista_ib=%d\nvg_etapa=%d\nhdr_mode=%d\nhdr_guard=%d\nnetwork=%d\nunlock=%d\npayload_off=%d\n",
             g_set.fg, g_set.preset, g_set.fx, g_set.blur, MODO_CFG[g_modo_saved], RES_VAL[g_set.res], g_lsh && g_lvol, g_set.sharp, g_set.fila, g_set.fps, g_set.c_menu, g_set.c_fg, g_fluxo_saved, g_ib, g_vg_stage, g_hdr_opt, g_hdr_guard, g_network, g_unlock, g_payload_off);
-    fprintf(c, "filtro=%d\nfiltro_nitidez=%d\nfiltro_brillo=%d\nfiltro_contraste=%d\nfiltro_saturacion=%d\nfiltro_vibrance=%d\nfiltro_temperatura=%d\nfiltro_gamma=%d\nfiltro_modo=%d\nfiltro_negros=%d\nfiltro_blancos=%d\nfiltro_rojo=%d\nfiltro_verde=%d\nfiltro_azul=%d\nfiltro_color=%d\nhz120=%d\nlow_shadows=%d\nlow_reflections=%d\nlow_volumetric=%d\nguard=%d\n",
-            (g_fx.on || g_fb_fx), g_fx.sharp, g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib, g_fx.tmp, g_fx.gam, g_fx.mode, g_fx.blk, g_fx.wht, g_fx.r, g_fx.g, g_fx.b, g_fx.col, g_hz120, g_lsh, g_lrf, g_lvol, g_guard);
+    fprintf(c, "filtro=%d\nfiltro_nitidez=%d\nfiltro_brillo=%d\nfiltro_contraste=%d\nfiltro_saturacion=%d\nfiltro_vibrance=%d\nfiltro_temperatura=%d\nfiltro_gamma=%d\nfiltro_modo=%d\nfiltro_negros=%d\nfiltro_blancos=%d\nfiltro_rojo=%d\nfiltro_verde=%d\nfiltro_azul=%d\nfiltro_color=%d\nhz120=%d\nlow_shadows=%d\nlow_reflections=%d\nlow_volumetric=%d\nguard=%d\nnotify=%d\n",
+            (g_fx.on || g_fb_fx), g_fx.sharp, g_fx.bri, g_fx.con, g_fx.sat, g_fx.vib, g_fx.tmp, g_fx.gam, g_fx.mode, g_fx.blk, g_fx.wht, g_fx.r, g_fx.g, g_fx.b, g_fx.col, g_hz120, g_lsh, g_lrf, g_lvol, g_guard, g_notify);
     fclose(c);
   }
 }
@@ -413,6 +415,9 @@ static void ui_build(void) {
     case AV_BACK: h1 = "Back to the main page."; break;
     }
   }
+#if WEB_IN_GAME
+  if ((g_page == 2 || g_page == 3) && fx_want_mode() != g_fx_mount_want) h2 = "Close the menu to apply the change (a few seconds).";   /* [unified] */
+#endif
   if (g_page == 0 || g_page == 2) { char d[64]; snprintf(d, sizeof d, "  %s", h1); ui_line(12, 6, d); snprintf(d, sizeof d, "  %s", h2); ui_line(13, 6, d); }   /* [unified] la pagina de color usa esas filas */
   snprintf(g_h1, sizeof g_h1, "%s", h1); snprintf(g_h2, sizeof g_h2, "%s", h2);
   g_hwarn = g_page && ((g_sel == AV_RES && RES_VAL[g_set.res] <= 50) || g_sel == AV_HDR);

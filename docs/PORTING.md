@@ -39,7 +39,7 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 ### 2.1 Archivos de LPZ que modifique (hacer merge manual si hay conflicto)
 | Archivo | Que contiene mio |
 |---|---|
-| `source/auto/main.c` | launcher: espera del juego, relevo en caliente, interruptor general, Reload, sin aviso de versiones (3.8, 3.9, 3.11) |
+| `source/auto/main.c` | launcher: espera del juego, relevo en caliente, interruptor general, Reload, avisos al klog, sin aviso de versiones (3.8, 3.9, 3.11, 3.12) |
 | `source/boot3/main.c` | cueva `.eh_frame`, VI-Patch manda, desbloqueo, resolucion Off, graficos bajos, sin clima/vignette, `find_game` (3.1, 3.5, 3.9) |
 | `source/boot3/cave.h`, `mkcave3.py` | rutina del 3er buffer reubicable (`CAVE_REG2`, `CAVE_JMP_REL_OFF`, sin `CAVE_ADDR`/`CAVE_CALL`) (3.1) |
 | `source/mihawk/blob.c`, `blob.ld`, `build.sh` | blob PIE base 0 (`-fPIE`), control 60 Hz + unlock (3.1, 3.4) |
@@ -102,7 +102,7 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 - **Nitidez**: Standard (unsharp con coring) y FSR (RCAS de FidelityFX con denoise); 8 niveles. **Color**: brillo, contraste, saturacion, vibrance, temperatura, gamma, negros, blancos, R/G/B, interruptor `Color filter` (`filtro_color`) en la pagina Color. Parametros: palabras 4..11 del buffer UI (`fx_words`, palabra 4 = `FXON`).
 - **Menu**: paginas Filter (2) y Color (3), `fx_txt()` buffers estaticos, `AF_*`/`AC_*`.
 - **Nitidez y color independientes**: `fx_want_mode()` = nitidez o color encendidos (y no suspendido); `fx_words()` pone la fuerza a 0 si la nitidez esta apagada y la palabra FXON si hay cualquiera de las dos. Los presets sin filtro apagan los dos (`preset_apply`/`preset_guess`).
-- **Puntos sueltos**: `fx.comp` cuenta, entre los 12 vecinos, cuantos son 0.03 mas claros/oscuros que el pixel (`cnt()`); si casi todos (`iso`) es un punto aislado y su fuerza baja (Standard: a 0.4 como maximo; FSR: x0.1). Ademas cada vecino se limita a pixel +-`TCL` (0.14) para que un punto no cree un halo en los pixeles de al lado. Regenerar con `cd tools/fx && node build_fx.mjs` (el script normaliza CRLF).
+- **Puntos sueltos** (`fx.comp`): (1) el pixel es mas claro o mas oscuro que sus 4 vecinos de la cruz a la vez (`pk`/`vl` -> `iso`): es un punto, no una linea ni un borde (esos tienen un vecino igual); en Standard su fuerza baja a 0.08, en FSR x0.1. (2) `nbr()`: un vecino de la cruz que difiere mucho del pixel y cuyos 2 vecinos "de caballo" de ese lado no le acompanan (punto/linea de 1 px) no cuenta en el desenfoque, asi el pixel de al lado no queda con halo. Bordes, lineas y texturas dan lo mismo que antes (comprobado con un modelo de lo mismo en Python, no en consola); las manchas de 2 px siguen igual. Un primer intento (contar 12 vecinos + limitar cada vecino a +-0.14) bajaba la nitidez de todo: no repetirlo. Regenerar con `cd tools/fx && node build_fx.mjs` (el script normaliza CRLF).
 - **Fallos**: `g_fb_fx`/`g_fb_modo` + `/data/lpz/suspended.txt`: un fallo suspende el filtro/modo sin tocar `config.txt`; boton Reload.
 - **Rehacer**: `lsfg_build.h` es el punto sensible (si LPZ cambia la construccion de listas, volver a insertar `fx_emit` al inicio de ambas). Chequeo: `tools/check_fx.py`. El mount remonta el pipe al cambiar de nivel (`fx_em_teste` es el marcador de fallo).
 
@@ -126,7 +126,11 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 - **Descartado**: usar el pipe 0 (MihawkGen sin Guard, `want_kind()` -> 0): no emite el filtro, y trae el contador antiguo. No lo repitas.
 - **Si LPZ cambia los bits de la palabra 12**: revisar `vg_guard.comp` (`F & 0x80000000u`).
 
-### 3.11 Nombre, version, sin avisos de LPZ
+### 3.11 Avisos al klog
+- `shared/notify_cfg.h` (`kuri_popups()`, lee `notify=` de config.txt); en `auto/main.c`, `boot3/main.c` y `mihawk/main.c` cada `notify()` hace `klog_printf("[Kuri-LPZ] %s
+", msg)` y solo sigue al aviso emergente si `notify=1`. `klog_printf` viene en `crt1.o` del SDK. `settings_save` conserva `notify`. Si LPZ agrega `notify()` nuevos, nada que hacer; si agrega otra via de aviso, pasarla por `notify()`.
+
+### 3.12 Nombre, version, sin avisos de LPZ
 - Nombre *Kuri - LPZ*, version `v1.0` (avisos, cabecera web, cabecera del menu), sin comprobacion de versiones (el comentario esta en `auto/main.c` ~linea 104), sin "Report a problem". Al portar, mantener el nombre en los textos nuevos de LPZ.
 
 ## 4. Chequeos y su significado
