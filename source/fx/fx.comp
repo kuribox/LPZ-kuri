@@ -53,6 +53,32 @@ vec3 nbr(vec3 v, vec3 k1, vec3 k2, vec3 e, float le) {
 	return (od > 0.12 && fd < 0.5 * od) ? e : v;
 }
 
+#if PHASE == 3
+// [unified] PHASE 3 = LIMPIEZA DE PUNTOS en el cuadro GENERADO, justo despues del Guard (el Guard es el de LPZ, sin tocar).
+// El Guard decide pixel a pixel: en texturas finas deja pixeles sueltos (1-2 px) distintos de todo lo que les rodea. Aqui un pixel
+// se lleva al rango [2o menor, 2o mayor] de sus 8 vecinos (por canal): un punto de 1 o 2 px desaparece; una linea de 1 px, un borde
+// o una textura no cambian (siempre tienen al menos 2 vecinos parecidos). Solo si se sale claramente (0.04 -> 0.10).
+// Sin Guard (bit 31 de la palabra 12) o en HDR (bit 30) no hace nada. Leer vecinos en el sitio es una carrera, pero inofensiva:
+// el vecino leido es el original o ya limpio.
+void main() {
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	if (p.x >= SZ.x || p.y >= SZ.y) return;
+	if ((ui.w[12] & 0xC0000000u) != 0u) return;
+	vec4 src = imageLoad(img, p);
+	vec3 e = src.rgb;
+	vec3 mx1 = vec3(-1.0), mx2 = vec3(-1.0), mn1 = vec3(2.0), mn2 = vec3(2.0);
+	for (int j = 0; j < 9; j++) {
+		if (j == 4) continue;
+		vec3 v = L(p + ivec2(j % 3 - 1, j / 3 - 1));
+		mx2 = max(mx2, min(mx1, v)); mx1 = max(mx1, v);
+		mn2 = min(mn2, max(mn1, v)); mn1 = min(mn1, v);
+	}
+	vec3 c = clamp(e, mn2, mx2);
+	vec3 d = abs(e - c);
+	float w = smoothstep(0.04, 0.10, max(d.r, max(d.g, d.b)));
+	if (w > 0.0) imageStore(img, p, vec4(mix(e, c, w), src.a));
+}
+#else
 void main() {
 	ivec2 g = ivec2(gl_GlobalInvocationID.xy);
 #if PHASE == 2
@@ -107,3 +133,4 @@ void main() {
 	imageStore(img, p, vec4(clamp(e, 0.0, 1.0), src.a));
 #endif
 }
+#endif

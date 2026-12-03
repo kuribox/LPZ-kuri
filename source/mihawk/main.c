@@ -590,12 +590,16 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
       g_gdk_off = a;
     } else g_gdk = -1;
   } else g_gdk = -1;
-  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS) + [unified] v4 hibrido (personaje como el original, resto clamp)" : "o do pacote");
+  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS), original de LPZ" : "o do pacote");
   /* [unified] filtro de imagen (source/fx): codigo de los 3 kernels psbc + 2 tablas, a continuacion del Guard, en el mismo espacio libre */
-  g_fxm = 0;
+  g_fxm = 0; g_dsp = 0;
   { int want = fx_want_mode(); g_fx_mount_want = want;
-    if (want && g_hdr) fprintf(f, "filtro de imagen: no con HDR (solo SDR)\n");
-    else if (want) {
+    if (want && g_hdr) { fprintf(f, "filtro de imagen: no con HDR (solo SDR)\n"); want = 0; }
+    /* [unified] limpieza de puntos del Guard: si el pipe tiene Guard, en SDR, salvo guard_clean=0 en config.txt */
+    int dsp = 0;
+    if (!g_hdr) for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) dsp = 1;
+    { FILE *c = fopen("/data/lpz/config.txt", "r"); if (c) { char l[96]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "guard_clean=0", 13)) dsp = 0; fclose(c); } }
+    if (want || dsp) {
       uint64_t a = g_gdk >= 0 ? g_gdk_off + sizeof GDK_CODE : g_ovk >= 0 ? g_ovk_off + g_ovk_len : g_lp->off_ui + 4096 + FONT_LEN;
       a = (a + 255) & ~255ULL;
       uint64_t lim = g_lp->off_images; if (s->pipe_kind >= 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
@@ -603,10 +607,11 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
       const uint32_t *cs[3] = {FX0_CODE, FX1_CODE, FX2_CODE}; const unsigned cn[3] = {sizeof FX0_CODE, sizeof FX1_CODE, sizeof FX2_CODE};
       const uint32_t r1[3] = {FX0_R1, FX1_R1, FX2_R1}, r2[3] = {FX0_R2, FX1_R2, FX2_R2};
       uint64_t pos = a + 256; int first = want == 2 ? 0 : 2, last = 2, okfx = 1;
-      for (int i = first; i <= last; i++) { g_fxk[i] = (struct lp_kernel){(uint32_t)pos, r1[i], r2[i], 8, 8, 1, 0, 0, 1}; pos = (pos + cn[i] + 255) & ~255ULL; }
+      if (want) for (int i = first; i <= last; i++) { g_fxk[i] = (struct lp_kernel){(uint32_t)pos, r1[i], r2[i], 8, 8, 1, 0, 0, 1}; pos = (pos + cn[i] + 255) & ~255ULL; }
+      if (dsp) { g_fxk[3] = (struct lp_kernel){(uint32_t)pos, FX3_R1, FX3_R2, 8, 8, 1, 0, 0, 1}; pos = (pos + sizeof FX3_CODE + 255) & ~255ULL; }
       if (pos > lim) okfx = 0;
-      if (okfx) { g_fx_tbl = a; g_fxm = want; { FILE *mk = fopen("/data/lpz/fx_em_teste", "w"); if (mk) fclose(mk); }   /* marcador: si cae antes de los 15 s, la proxima vez arranca sin filtro */
-         fprintf(f, "filtro de imagen: modo %d, tablas em %#lx, codigo ate %#lx (limite %#lx)\n", want, (unsigned long)a, (unsigned long)pos, (unsigned long)lim); }
+      if (okfx) { g_fx_tbl = a; g_fxm = want; g_dsp = dsp; if (want) { FILE *mk = fopen("/data/lpz/fx_em_teste", "w"); if (mk) fclose(mk); }   /* marcador: si cae antes de los 15 s, la proxima vez arranca sin filtro */
+         fprintf(f, "filtro de imagen: modo %d, limpieza de puntos del Guard %d, tablas em %#lx, codigo ate %#lx (limite %#lx)\n", want, dsp, (unsigned long)a, (unsigned long)pos, (unsigned long)lim); }
       else fprintf(f, "filtro de imagen: sem espaco livre (%#lx > %#lx)\n", (unsigned long)pos, (unsigned long)lim);
     } }
   uint64_t tbl_bytes = 2ULL * LP_NVAR * g_lp->npasses * (uint64_t)g_lp->table_sz;
@@ -619,12 +624,14 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     lp_build_table((uint32_t *)(tables + ((uint64_t)(k * LP_NVAR + h) * g_lp->npasses + p) * (uint64_t)g_lp->table_sz), &g_lp->passes[p], k);
   memset(s->slot_words, 0, sizeof s->slot_words); memset(s->slot_ov, 0, sizeof s->slot_ov); memset(s->slot_rc, 0, sizeof s->slot_rc);
   memset(s->slot_cap, 0, sizeof s->slot_cap);
-  static uint8_t fxt[2][64]; static uint32_t fxc[3][1024];   /* [unified] tablas y codigo del filtro (con la parte alta de la direccion puesta) */
-  if (g_fxm) {
-    for (int k = 0; k < 2; k++) { memset(fxt[k], 0, 64); lp_build_table((uint32_t *)fxt[k], &FXP[g_fxm == 2 ? 0 : 2], k); }
-    const uint32_t *cs[3] = {FX0_CODE, FX1_CODE, FX2_CODE}; const unsigned cn[3] = {sizeof FX0_CODE, sizeof FX1_CODE, sizeof FX2_CODE};
-    const uint16_t *hp[3] = {FX0_HI, FX1_HI, FX2_HI}; const unsigned hn[3] = {sizeof FX0_HI / 2, sizeof FX1_HI / 2, sizeof FX2_HI / 2};
-    for (int i = 0; i < 3; i++) { memcpy(fxc[i], cs[i], cn[i]); for (unsigned j = 0; j < hn[i]; j++) fxc[i][hp[i][j]] = (fxc[i][hp[i][j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu); }
+  static uint8_t fxt[4][64]; static uint32_t fxc[4][1024];   /* [unified] tablas y codigo del filtro (con la parte alta de la direccion puesta); 2-3: limpieza */
+  memset(fxt, 0, sizeof fxt);
+  if (g_fxm) for (int k = 0; k < 2; k++) lp_build_table((uint32_t *)fxt[k], &FXP[g_fxm == 2 ? 0 : 2], k);
+  if (g_dsp) for (int k = 0; k < 2; k++) lp_build_table((uint32_t *)fxt[2 + k], &DSP, k);
+  if (g_fxm || g_dsp) {
+    const uint32_t *cs[4] = {FX0_CODE, FX1_CODE, FX2_CODE, FX3_CODE}; const unsigned cn[4] = {sizeof FX0_CODE, sizeof FX1_CODE, sizeof FX2_CODE, sizeof FX3_CODE};
+    const uint16_t *hp[4] = {FX0_HI, FX1_HI, FX2_HI, FX3_HI}; const unsigned hn[4] = {sizeof FX0_HI / 2, sizeof FX1_HI / 2, sizeof FX2_HI / 2, sizeof FX3_HI / 2};
+    for (int i = 0; i < 4; i++) { memcpy(fxc[i], cs[i], cn[i]); for (unsigned j = 0; j < hn[i]; j++) fxc[i][hp[i][j]] = (fxc[i][hp[i][j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu); }
   }
   for (int k = 0; k < 2; k++) {
     uint32_t ovn;
@@ -644,9 +651,10 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
            (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, g_ovk_len, f, "contador") == 0) &&
            (g_gdk < 0 || upload(pid, g_va + g_gdk_off, gdk, sizeof gdk, f, "guard") == 0) &&
            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
-           (!g_fxm || (upload(pid, g_va + g_fx_tbl, fxt, sizeof fxt, f, "filtro tabelas") == 0 &&
-                       (g_fxm == 1 || (upload(pid, g_va + g_fxk[0].off, fxc[0], sizeof FX0_CODE, f, "filtro 0") == 0 && upload(pid, g_va + g_fxk[1].off, fxc[1], sizeof FX1_CODE, f, "filtro 1") == 0)) &&
+           (!(g_fxm || g_dsp) || upload(pid, g_va + g_fx_tbl, fxt, sizeof fxt, f, "filtro tabelas") == 0) &&
+           (!g_fxm || ((g_fxm == 1 || (upload(pid, g_va + g_fxk[0].off, fxc[0], sizeof FX0_CODE, f, "filtro 0") == 0 && upload(pid, g_va + g_fxk[1].off, fxc[1], sizeof FX1_CODE, f, "filtro 1") == 0)) &&
                        upload(pid, g_va + g_fxk[2].off, fxc[2], sizeof FX2_CODE, f, "filtro 2") == 0)) &&
+           (!g_dsp || upload(pid, g_va + g_fxk[3].off, fxc[3], sizeof FX3_CODE, f, "limpieza") == 0) &&
            upload(pid, g_va + g_lp->off_mark, zero, 0x1000, f, "marcas") == 0 &&
            upload(pid, g_va + g_lp->off_const, g_lp->consts, g_lp->consts_len, f, "constantes") == 0 &&
            upload(pid, g_va + g_lp->off_stream, streams, 8 * MH_STREAM_SLOT, f, "listas") == 0 &&
@@ -839,7 +847,8 @@ static int lsfg_rebuild(pid_t pid, FILE *f, struct mh_state *s) {
   for (int k = 0; k < 2; k++) for (int h = 0; h < LP_NVAR; h++) for (uint32_t p = 0; p < g_lp->npasses; p++)
     lp_build_table((uint32_t *)(tables + ((uint64_t)(k * LP_NVAR + h) * g_lp->npasses + p) * (uint64_t)g_lp->table_sz), &g_lp->passes[p], k);
   int ok = upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0;
-  if (ok && g_fxm) { static uint8_t fxt2[2][64]; for (int k = 0; k < 2; k++) { memset(fxt2[k], 0, 64); lp_build_table((uint32_t *)fxt2[k], &FXP[g_fxm == 2 ? 0 : 2], k); }   /* [unified] */
+  if (ok && (g_fxm || g_dsp)) { static uint8_t fxt2[4][64]; memset(fxt2, 0, sizeof fxt2);   /* [unified] */
+    for (int k = 0; k < 2; k++) { if (g_fxm) lp_build_table((uint32_t *)fxt2[k], &FXP[g_fxm == 2 ? 0 : 2], k); if (g_dsp) lp_build_table((uint32_t *)fxt2[2 + k], &DSP, k); }
     ok = upload(pid, g_va + g_fx_tbl, fxt2, sizeof fxt2, f, "filtro tabelas") == 0; }
   if (ok && g_lp->need_ext) {                            /* o tamanho da textura do jogo vai nas listas (push) */
     for (int k = 0; k < 2; k++) {

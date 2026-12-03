@@ -13,7 +13,7 @@ const psbc = require(path.join(ROOT, 'builder/lpz_psbc.js'));
   const m = await psbc();
   let out = '/* generado por tools/fx/build_fx.js (source/fx/fx.comp -> glslang -> psbc) - no editar */\n#pragma once\n#include <stdint.h>\n';
   const meta = [];
-  for (const ph of [0, 1, 2]) {
+  for (const ph of [0, 1, 2, 3]) {
     const text = src.replace('#ifndef PHASE\n#define PHASE 2\n#endif', '#define PHASE ' + ph);
     if (text === src) throw new Error('no encontre el bloque PHASE');
     const _u = gl.compileGLSL(text, 'compute', false); const spv = Buffer.from(_u.buffer, _u.byteOffset, _u.byteLength);

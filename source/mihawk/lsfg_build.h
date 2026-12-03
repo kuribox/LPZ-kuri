@@ -76,7 +76,8 @@ static int lp_ov_skip(const struct lp_pass *p) {
  * del pipe: se colocan en el espacio libre de la alocacion y se emiten al principio de cada lista, sobre el cuadro real (-2). Independiente del generador. */
 #include "fx_k.h"
 #define FX_K 240u   /* kernel sintetico: pasa en lp_pass.k (uint8); el pipe tiene < 50 */
-static struct lp_kernel g_fxk[3];
+static struct lp_kernel g_fxk[4];
+static int g_dsp;                 /* [unified] limpieza de puntos tras el Guard (fx.comp PHASE 3) montada; tablas en g_fx_tbl + 128 + k * 64 */
 static int g_fxm;                 /* montado: 0 = no, 1 = solo color, 2 = nitidez + color */
 static int g_fx_mount_want;       /* lo que se pidio al montar (aunque no se haya podido): el remontaje solo se dispara si CAMBIA */
 static uint64_t g_fx_tbl;         /* offset de las 2 tablas (k = 0, 1) de 64 B */
@@ -84,6 +85,7 @@ static const struct lp_pass FXP[3] = {
   {FX_K + 0, 2, 2, 0, 240, 270, "IB", {-2, -11}, {0}},
   {FX_K + 1, 2, 2, 0, 240, 270, "IB", {-2, -11}, {0}},
   {FX_K + 2, 2, 2, 0, 480, 270, "IB", {-2, -11}, {0}}};
+static const struct lp_pass DSP = {FX_K + 3, 2, 2, 0, 480, 270, "IB", {-3, -11}, {0}};   /* [unified] sobre el cuadro generado (3er buffer) */
 static const struct lp_kernel *lp_kern(const struct lp_pass *p) { return p->k >= FX_K ? &g_fxk[p->k - FX_K] : &g_lp->kernels[p->k]; }
 static uint64_t lp_img_addr(int i) { return g_va + g_lp->off_images + g_lp->images[i].off; }
 static uint64_t g_gen2; static int g_dbl_tbl;   /* 4o buffer de tela (boot3 da Private); 1 = montando as tabelas da lista dupla */
@@ -269,7 +271,9 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
     if (npush > 0 && npush <= 6) for (int j = 0; j < npush; j++) {    /* tamanho da textura do jogo, trocado na hora */
       uint32_t v = p->push[j]; pext[j] = v == 0xEEEE0001u ? g_ext_w[0] : v == 0xEEEE0002u ? g_ext_h[0] : v;
     }
-    if (npush == 2 && (p->push[0] & 0xffff0000u) == 0xEEEE0000u) { at = lp_emit(at, p, table, mk, val++, pext, npush); continue; }
+    if (npush == 2 && (p->push[0] & 0xffff0000u) == 0xEEEE0000u) { at = lp_emit(at, p, table, mk, val++, pext, npush);
+      if (g_dsp && lp_is_guard(p)) { static const uint32_t z1[1] = {0}; at = lp_emit(at, &DSP, g_va + g_fx_tbl + 128 + (uint64_t)k * 64, mk, val++, z1, 0); }   /* [unified] limpieza de puntos */
+      continue; }
     pext[0] = p->push[0] ? p->push[0] : 2560; pext[1] = p->push[1] ? p->push[1] : 1440;   /* push fixo do passe */
     if (npush == 2 && p->ref[0] <= -20 && p->ref[0] >= -21 && !(p->push[0] & 0x80000000u)) {   /* bit 31: push fixo (gravacao) */ int e = -20 - p->ref[0]; if (g_ext_w[e]) { pext[0] = g_ext_w[e]; pext[1] = g_ext_h[e]; } }
     at = lp_emit(at, p, table, mk, val++, npush == 6 ? p->push : npush == 2 ? pext : zero3, npush);   /* boxcopy: 6 push fixos */
