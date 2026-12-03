@@ -1420,7 +1420,7 @@ int main(void) {
         if (smp && mx[4] > smp / 5u && !g_dp_good) { g_dp_good = g_ext_addr[1]; fprintf(f, "t=%d profundidade %#lx com conteudo: travada\n", t, g_dp_good); }
         /* reserva (so se a conhecida nao existir nesta sessao): troca uma vez para a que tem conteudo; depois de travada, nunca */
         empty = (!g_dp_good && smp && g_ext_addr[6] && mx[4] < smp / 100u && mx[5] > smp / 20u) ? empty + 1 : 0;
-        if (t - logt >= 10) { logt = t; fprintf(f, "t=%d profundidade: escolhida %#lx com conteudo %u, outra %#lx com %u (de %u amostras), mudou %u | area desenhada medida %ux%u, textura del juego %ux%u, resolucion %d%%\n", t, g_ext_addr[1], mx[4], g_ext_addr[6], mx[5], smp, mx[2], mx[0], mx[1], g_ext_w[0], g_ext_h[0], RES_VAL[g_res_boot]); }   /* [unified] diagnostico del 50% */
+        if (t - logt >= 10) { logt = t; fprintf(f, "t=%d profundidade: escolhida %#lx com conteudo %u, outra %#lx com %u (de %u amostras), mudou %u\n", t, g_ext_addr[1], mx[4], g_ext_addr[6], mx[5], smp, mx[2]); }
         if (empty >= 2) {
           empty = 0;
           uint64_t ta = g_ext_addr[1]; uint32_t tw = g_ext_w[1], th = g_ext_h[1], tsw = g_ext_sw[1], td[8];
