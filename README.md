@@ -1,290 +1,100 @@
-# LPZ Framegen
+# Kuri - LPZ
 
-Frame generation injected into a PS5 game on a jailbroken **base PS5**: the game runs at a locked 30 FPS and LPZ Framegen inserts a generated frame between every two real ones, so the TV gets **60 frames per second**. Research code.
+A single PS5 payload for **Grand Theft Auto VI** (`PPSA38500`, `v01.002.001`) that combines frame generation, an FPS unlock and an image filter, and is built to live next to **VI-Patch** without touching it.
 
-![30 FPS vs 60 FPS on foot, slowed down 4x](assets/compare_onfoot.gif)
+It is a derivative work of [LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen) by Lilpez (v1.3.1), with the FPS-unlock work of [gk-lpz](https://github.com/gangouskhan/gk-lpz) and [HSgod's FPS Unlocker](https://github.com/HSgod/ps5-fpsunlocker-gta6) ported in, plus my own changes (listed below). **Almost all of the hard work here is theirs. See [Credits](#credits).** LPZ's original README is kept in `docs/README-LPZ-upstream.md`.
 
-![30 FPS vs 60 FPS driving, slowed down 4x](assets/compare_driving.gif)
+> **Status: experimental.** Everything below builds and passes the static checks in `tools/`, but there is no automated test on real hardware. Things marked *(untested)* have only been checked by reading and building. Use at your own risk.
 
-*v1.2, MihawkGen, Performance preset. Same 1.5 seconds on both sides, slowed down 4x. Right: 60 FPS with LPZ Framegen, as recorded by the console. Left: the same recording with every other frame left out, which is what 30 FPS looks like. Full-speed comparison of all four modes in the [v1.2 release](https://github.com/Lilpez/LPZ-Framegen/releases/tag/v1.2).*
+## What it does
 
-Built and tested against one title so far: **PPSA38500**. Two frame generators are available:
+- **Frame generation** (from LPZ Framegen): MihawkGen on the console's GPU, with Guard (motion-vector / depth fixes), or the optional Lossless generator if you provide your own Lossless Scaling files through the LPZ builder.
+- **FPS unlock** (from gk-lpz / HSgod): removes the 30 FPS cap so the game can run above 30 real frames, at 60 Hz or 120 Hz output.
+  - With a **120 Hz** output every real frame gets a generated one (35 real -> 70 shown).
+  - With a **60 Hz** output the generator fills the rest of the 60 refreshes (35 real -> ~25 generated -> 60 shown; 60+ real -> none). *(untested in all scenes)*
+  - The **120 Hz mode is a separate option**; the unlock works with or without it.
+- **Image filter** (new, independent of the generator): works on top of MihawkGen and Lossless, SDR only.
+  - Sharpen, two modes: **Standard** (local-contrast unsharp) and **FSR** (the RCAS pass of AMD FidelityFX FSR 1, with the RCAS denoise).
+  - Color: brightness, contrast, saturation, vibrance, temperature, gamma, blacks, whites, and red/green/blue gain. A separate **Color filter on/off** switch lets you compare with and without, keeping your values.
+  - Reset to default.
+- **Internal resolution**: Off (the game's own), 60 %, 55 % or 50 %. 65 % and 67 % crash the game and were removed.
+- **Discreet FPS counter**: a small corner box with the displayed FPS, the real game FPS and the **CPU and SoC temperatures** (the PS5 exposes a SoC sensor, not a separate GPU one). *(untested)*
+- **Master switch** (web page, main screen): turns the whole payload off at runtime without restarting the console.
+- **Hot reload**: loading a newer build from the console replaces the running one without restarting the PS5. If the game is open, the new build takes over from the next game launch. *(untested)*
+- **Web settings** at `http://<PS5 IP>:7979` (small orange page) and the in-game menu (default `L1 + R1 + Right`).
 
-- **MihawkGen** (built in, works for everyone): a small neural network that runs on the PS5's own GPU.
-- **Lossless** (optional): the frame generation from **Lossless Scaling**. LPZ does not include it. If you own Lossless Scaling, the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/) turns your own copy into a file the PS5 can load ([how](#lossless-generator-optional)).
+## Coexistence with VI-Patch
 
-On top of either one, **Guard** uses the game's own motion vectors and depth to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
+VI-Patch is a separate payload and is **not bundled and not modified**. The goal is that you keep all of its patches enabled.
 
-## What's new in v1.3.1
+- One owner per domain (FPS cap, resolution, weather, close fix, 120 Hz). Where both payloads touch the same site, VI-Patch wins at runtime and this payload yields.
+- The payload's code lives in the tail of the game's own `.eh_frame` (made executable at runtime), its state is at RVA `0xDC86000` and the third-buffer routine was relocated, so none of it uses memory that VI-Patch reserves. `tools/check_regions.py` compares the used regions against VI-Patch's maps and fails the build on any overlap.
+- Resolution is restored if another patch changes it; with resolution "Off" this payload does not touch it.
 
-Bug fixes for v1.3. Just replace the elf. Your `lossless.pack` keeps working.
+Details: `docs/ARCHITECTURE.md` and `docs/overlaps.md`.
 
-1. **Game freezing at start with VI-Patch "Skip intro logos".** Without the intro, LPZ found the game's textures while it was still loading and started frame generation on the very first frame, and the GPU hung. LPZ now waits until the game scene is really drawing (about 1 second), so skipping the intro is safe.
-2. **Safer game close.** When you close the game, LPZ does nothing until the game is completely gone, then waits quietly for the next start. No more "ready. Start the game" notification every time you close it.
-3. **FPS counter:** cleaner 6 and 9.
+## What changed, and where it comes from
 
-## What's new in v1.3
+| Change | Origin |
+|---|---|
+| Frame generation: MihawkGen, Guard, Lossless path, in-game menu, web page, third buffer, pacing | **LPZ Framegen** (Lilpez), MihawkGen by Mihawk |
+| FPS unlock (timer / frame-lock globals, 1/3000 s, requested frame lock), HDMI 120 Hz request | **gk-lpz** (gangouskhan), from **HSgod**'s FPS Unlocker; HDMI 120 Hz method originally by **illusionyy** |
+| Code moved to `.eh_frame`, state relocation, region checks, shared-site policy | this project |
+| Unlock and 120 Hz as independent options | this project |
+| 60 Hz unlock: dynamic generation to fill the refresh rate | this project *(untested)* |
+| Resolution Off / 50 / 55 / 60 | this project |
+| Weather fix on by default | this project |
+| Master on/off switch, hot reload | this project |
+| Image filter (sharpen, color, FSR RCAS option) | this project; RCAS is from AMD FidelityFX FSR 1 (MIT) |
+| Discreet FPS counter with CPU / SoC temperatures | this project (replaces LPZ's counter, which is kept as a fallback if the new one does not fit) |
+| Web page restyle, "Report a problem" removed, update notice and version check disabled, renamed to *Kuri - LPZ* | this project |
+| Check scripts (`tools/check_*.py`, `verify_reloc.py`) | this project |
 
-Bug fixes and polish for v1.2.1. Just replace the elf. **Your `lossless.pack` keeps working**: LPZ updates the FPS counter and Guard inside it when it loads, so there is no need to build it again.
+An experiment to sharpen only the real frames inside the generator was removed because it broke the picture; the independent filter replaces it.
 
-**Fixes**
+## Install
 
-1. **Kernel panic when closing the game, and crashes in rest mode.** LPZ now stops touching the game the moment it starts closing or is suspended, and picks up again when you come back.
-2. **Crash after staying a while on the map.** LPZ could switch the HUD layer it reads to the map's own texture.
-3. **LPZ not starting on firmware 11.60.** The new-version check is gone (it never downloaded anything, but on that firmware it stopped LPZ from starting).
-4. **Stutter and moments of double speed.** LPZ kept asking the screen for 60 Hz several times per second (a rule from v1.2.1); with fix 5 it is no longer needed. LPZ also never lets the game run faster than its own 30 FPS.
-5. **Menus and cutscenes at 60 FPS.** The game switched the screen to 30 Hz there; LPZ now keeps 60 Hz.
-6. **Map, minimap and mission icons at 60 FPS** (Lossless). Guard now takes only the HUD that stands still (subtitles, fixed text) from the real frame. With MihawkGen the big map can still look rough while it scrolls.
-7. **FPS counter** no longer flickers, and has a new look: the frame rate on screen in large type, the game's own frame rate small below.
-8. **One LPZ at a time.** Loading it twice no longer runs two copies (idea by thegl0w).
-9. **Waiting more than 10 minutes** before starting the game no longer leaves LPZ inactive.
-10. **Clear messages** when LPZ was loaded after the game, or another tool uses the memory it needs.
-11. **120 Hz warning** when the PS5 outputs 120 Hz.
-12. **One-time notice** that HDR mode is experimental.
-13. **Crash logs are kept** (`mihawk_prev.txt`) and go with the report.
+1. Jailbroken PS5 with an ELF loader (`elfldr` / Payload Manager). Game: `PPSA38500`, `v01.002.001`.
+2. Load `lpz_unified.elf` **before** starting the game, ideally from autoload. It stays resident and notifies you with the settings address.
+3. Open the web page or the in-game menu to configure. Settings are saved in `/data/lpz/config.txt`; logs are in `/data/lpz/*.txt`.
+4. Loading a newer `lpz_unified.elf` later replaces the running one (see *Hot reload* above). The first time you move from a build without hot reload, restart the console once.
 
-**Menu**
+VI-Patch, if you use it, is loaded separately as usual.
 
-- Main page: *Frame generation*, *Generator*, *Preset* (Balanced, Performance and the new **Custom**) and *More settings*.
-- *More settings*: **Image fixes** (Full / Light) and **Motion blur**, which Custom uses, then Sharpness, Render resolution, Input lag, FPS counter, the game tweaks, Menu shortcut and **Report a problem** (moved here).
-- Frame generation keeps running while the menu is open.
-- Faster to navigate, and a notification shows while the generator switches.
+## Building
 
-**New options**
+Requires the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) and a POSIX shell.
 
-- *Built-in weather fix* can be turned off, to use VI-Patch's weather fix instead (idea by danidomi).
-- `network=0` in `/data/lpz/config.txt` turns off the browser menu and reports (idea by danidomi).
-- **PS5 Payload Manager:** add `https://raw.githubusercontent.com/Lilpez/LPZ-Framegen/main/payloads.json` as a source to update LPZ from the console.
+```sh
+sh tools/build_all.sh        # runs the checks and writes build/lpz_unified.elf
+```
 
-**Lossless builder**
+The image-filter and counter shaders are pre-built into `source/mihawk/fx_k.h` and `overlay2_k.h`. To regenerate them: `cd tools/fx && npm i @webgpu/glslang && node build_fx.mjs && node build_ov.mjs` (uses LPZ's `builder/lpz_psbc.js`).
 
-- Needs **Lossless Scaling 3.2.2 or newer** (the version that ships the Vulkan shaders). An older `Lossless.dll` now gets a clear message instead of `KeyError`.
-- Finds the shaders by their content, so a Lossless Scaling update that renumbers them keeps working.
+## Known limitations
 
-## What's new in v1.2.1
+- The image filter is SDR only, and not available with resolution "Off" (that mode has no Guard pipe).
+- Sharpen can add visible noise on a game image that is already upscaled; use a lower level.
+- At 60 Hz the display cannot show more than 60 frames; the generator only fills what fits, so the count can wobble by a few FPS.
+- Only `PPSA38500 v01.002.001` is supported.
 
-Fixes for what you reported on v1.2. Just replace the elf: LPZ cleans up old settings and test files by itself the first time it runs.
+## Credits
 
-1. **Character flicker on some consoles.** If the game closed in the first seconds after starting (quitting, rest mode), LPZ thought it had crashed and switched for good to *MihawkGen without Guard*, which has no character fix. Many reports were stuck there. That no longer happens, and anyone stuck there goes back to the normal mode.
-2. **Cleaner head in Performance.** Guard now checks the area around your character in the Performance preset too, so the edge of the head and hair stays clean when you spin the camera. Lossless users: build your pack again with the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/) to get this.
-3. **Works next to other game patches.** LPZ moved to a memory area that VI-Patch, ps-patch-system and similar patches don't use, and checks that it's free before writing. If another patch is using it, LPZ tells you and leaves the game alone instead of crashing it. Feedback welcome.
-4. **Menu in your browser.** Open `http://<PS5 IP>:7979` on your phone or PC: it's the same menu as in the game, and changes apply right away. The IP shows in the first LPZ notification. Works with the game closed too.
-5. **Menu not opening.** **L3 + R3 + Right** (press both sticks) now also opens the menu, and new shortcut options without L1 + R1 avoid clashing with cheat menus. If the controller hook fails on your console, LPZ tells you to use the browser menu.
-6. **Crash at the splash screen** after picking 65% or 67% on v1.1: old settings above 60% are set back to 60%.
-7. **Stuck at 15 FPS** after some missions or menus: when the game switches the screen back to 30 Hz by itself, LPZ sets 60 Hz again.
-8. **New version notice.** LPZ checks GitHub once when it loads and tells you when a new version is out. It never downloads or installs anything.
+This project stands on other people's work. Please go and star their repositories.
 
-## What's new in v1.2
-
-### The three most requested
-
-1. **HDR.** Leave HDR on and LPZ just works: frame generation runs in HDR, with a notification that this mode is experimental. Turn HDR off for the best image. [Details](#hdr-experimental)
-2. **Lossless Scaling frame generation.** If you own Lossless Scaling, open the [LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/), drop your own `Lossless.dll` and copy the file it makes to the PS5. It runs in your browser: your file is not uploaded anywhere. [Step by step](#lossless-generator-optional)
-3. **Character fix.** The head and upper body no longer flicker or vanish when you spin the camera: the character is now taken from the real frame inside her outline, instead of being guessed pixel by pixel.
-
-### Also new
-
-- **Subtitle fix.** No more copies of the subtitle above and below the text while you drive.
-- **Car shadow fix.** The part of the screen under your car is left to the generator, which removed the split line and the flickering shadow behind the car.
-- **Generator and preset, separately.** Pick the generator (MihawkGen or Lossless) and the preset (Performance or Balanced).
-- **Performance preset is much lighter.** About 1.5 ms less GPU time per frame with MihawkGen.
-- **Motion blur (optional).** A soft blur on moving scenery; your character, your car and the HUD stay sharp.
-- **New in-game menu,** with a short explanation under every option.
-- **Report a problem,** from the menu, tagged with your own ID.
-- **Fixes:** frame generation starts at launch at 60% resolution; no screen tearing when the game asks for a flip without vsync; the game no longer jumps to 60 FPS with frame generation off; resolution and motion blur are put back if another patch changes them; resolution in the menu is limited to 50% and 60%.
-
-## Requirements
-
-| | |
-| --- | --- |
-| Console | Base PS5 (Fat or Slim), jailbroken. Developed on firmware 13.60; testers report it running on 4.03, 7.61, 11.60 and 13.40 too. **PS5 Pro is not supported.** |
-| Homebrew | **kstuff** (kernel patches), **elfldr** listening on port **9021**, and **PS5 Payload Manager** to load payloads automatically. |
-| Game | **PPSA38500**, version **01.002.001** (tested). Testers report 01.002.002 working too. Other regions or versions are untested. |
-| Display | A 60 Hz TV or monitor. HDR off gives the best image; with HDR on LPZ runs in an experimental mode (see [HDR](#hdr-experimental)). |
-
-**On a PS5 Pro?** Check out [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg) by Sword, with 40 → 120 frame generation for the Pro.
-
-## Installation
-
-LPZ Framegen is a single file: `lpz_framegen.elf` (download it from the [latest release](https://github.com/Lilpez/LPZ-Framegen/releases/latest)).
-
-1. **Add it to PS5 Payload Manager** as a local payload and enable it for autoload. Put it **after** kstuff and elfldr in the autoload order.
-2. **Restart the console** (or load it once by hand), **then start the game.** Always start the game *after* LPZ Framegen is loaded.
-
-When frame generation starts you will see *"60 FPS on. Menu: hold L1+R1+Right (or L3+R3+Right), or open http://<PS5 IP>:7979"*.
-
-**Updating?** Just replace the elf. Your settings are kept; values that break the game (65/67% resolution, leftover test files) are fixed automatically.
-
-### What LPZ changes in the game
-
-LPZ does not need any other FPS unlocker. When the game starts, it applies only what frame generation needs:
-
-- **internal resolution of 60%** (2304x1296 on a 4K output), or 50% if you pick it in the menu;
-- **motion blur off** (the game's own blur smears the generated frames; LPZ has its own, optional, that does not);
-- fixes for the **error when closing the game** (CE-108255-1) and for **weather variation**;
-- **lighter shadows and fog** (*Lighter graphics*, on by default) for GPU headroom. Turn it off in *More settings* if you prefer the game's own, or if another patch sets them;
-- **no vignette** (the dark screen edges when driving or aiming). Turn *Vignette* back on in *More settings* if you want it.
-
-Each change is written only if the game code matches the expected bytes, so a different game version is left untouched. **Do not run another FPS unlocker or another patch that changes resolution, FPS or motion blur together with LPZ**: LPZ puts its values back while you play and tells you once.
-
-## Using it
-
-![The LPZ Framegen in-game menu](assets/menu.png)
-
-| Shortcut (hold) | Action |
-| --- | --- |
-| **L1 + R1 + Right** or **L3 + R3 + Right** | Open / close the menu |
-| **L1 + R1 + Left** | Turn frame generation on / off |
-
-Frame generation keeps running while the menu is open.
-
-**Menu in the browser:** open `http://<PS5 IP>:7979` on a phone or PC on the same network. Same options as the in-game menu; changes apply right away while you play.
-
-### Generator and preset
-
-| Generator | |
-| --- | --- |
-| **MihawkGen** *(default)* | Built in. Works on every console. |
-| **Lossless** | Lighter on the GPU and the smoothest in fast motion. Only available after you install your `lossless.pack` (see below); until then it is shown in grey. |
-
-| Preset | What it does |
-| --- | --- |
-| **Performance** *(default)* | The generator plus the character and subtitle fixes. Lightest. Recommended for most players. |
-| **Balanced** | Every image fix (edges, moving text, the rest of the screen) plus motion blur (*Medium*). Best image, about 2-3 ms more GPU time. |
-| **Custom** | Your own mix: *Image fixes* and *Motion blur* in *More settings*. Changing either of them on Balanced or Performance switches to Custom. |
-
-Changing the generator applies when the menu closes (a notification shows while it switches). Presets apply immediately.
-
-### More settings
-
-| Option | Notes |
-| --- | --- |
-| Image fixes | *Full* (every image fix, as in Balanced) or *Light* (character and subtitle fixes, as in Performance). |
-| Motion blur | Off / Low / Medium / High. A soft blur on moving scenery; your character, your car and the HUD stay sharp. |
-| Sharpness | Sharpening of the final image (4 is the default). |
-| Render resolution | **60%** (recommended) or **50%**. 50% is unstable and shows visual glitches. Applies the next time the game starts. |
-| Input lag | *Lower lag* (default, frame queue of 2) or *Smoother* (3: steadier pacing, a little more delay). |
-| FPS counter | Shows the frame rate in the corner: the frame rate on screen in large type, the game's own below. |
-| Lighter graphics | Lighter shadows and fog (on by default). Applies the next time the game starts. |
-| Vignette | The game's dark screen edges (off by default). Applies the next time the game starts. |
-| Built-in weather fix | On by default. Turn it off to use VI-Patch's weather fix instead. Applies the next time the game starts. |
-| Menu shortcut | Change the button combination. |
-| Report a problem | Sends the LPZ log to the developer. Only use it if something went wrong. |
-
-The *Report a problem* line shows **your ID** (6 letters and numbers). It is random, created once on your console, and not linked to your account.
-
-## Lossless generator (optional)
-
-Lossless Scaling is a paid app by THS. **LPZ does not include any of it.** If you own it, you can build a small file from your own copy that LPZ loads on the PS5:
-
-1. Open the **[LPZ Lossless Builder](https://lilpez.github.io/LPZ-Framegen/builder/)** in Chrome, Edge or Firefox, on Windows, macOS or Linux. Nothing to install. (Prefer to keep it offline? `LPZ-Lossless-Builder.zip` in the [latest release](https://github.com/Lilpez/LPZ-Framegen/releases/latest) has the same page: unzip it and open `index.html`.)
-2. Update Lossless Scaling on Steam (**3.2.2 or newer** is needed), then find `Lossless.dll` in its folder, usually
-   `C:\Program Files (x86)\Steam\steamapps\common\Lossless Scaling\Lossless.dll`
-   (in Steam: right click Lossless Scaling > Manage > Browse local files).
-3. Drop `Lossless.dll` on the page. It extracts the shaders and compiles them for the PS5 GPU, **all inside your browser**: the file is not uploaded anywhere. It takes about 20 seconds.
-4. Click **Download lossless.pack**.
-5. With the game closed, copy it to the PS5 by FTP: **`/data/lpz/lossless.pack`**.
-6. Start the game, open the menu and switch **Generator** to **Lossless**.
-
-The pack is made for your copy and for this version of LPZ. **Do not share it.** After updating LPZ, if Lossless turns grey again, build the pack again with the builder from the same release. The page needs an internet connection the first time it opens (to load its Python runtime); your file still stays on your computer.
-
-## HDR (experimental)
-
-Nothing to set up: if HDR is on in the PS5 settings, LPZ just works in HDR and shows a notification that this mode is experimental. **For the best experience, turn HDR off** (Settings > Screen and Video > Video Output > HDR).
-
-- In HDR the game's motion vectors cannot be read yet, so only the **Performance** preset is available: the character and subtitle fixes, without motion blur. In HDR the character fix keeps her animation at 30 while the scenery runs at 60.
-- **Save your game before quitting.** One tester saw the console freeze when closing the game in HDR on firmware 13.60 (about 1 in 5 times). On the development console it closed normally every time.
-- Turning HDR on while the game is already running does not give real HDR: the console only converts the picture.
-
-## Known issues
-
-- **The menu does not open** for some players (remapped controller buttons, some firmwares). Try **L3 + R3 + Right**, or use the browser menu at `http://<PS5 IP>:7979`.
-- **Other game patches:** v1.2.1 no longer shares memory with VI-Patch and ps-patch-system, but patches that change resolution, FPS or motion blur can still conflict. Turn those options off in the other patch.
-- **50% resolution** shows visual glitches.
-- **MihawkGen and the big map:** the map can look rough while it scrolls (its motion estimation misses there). Lossless handles it.
-- **Hair** can still look a little soft in motion; the game gives no motion vectors for it.
-- Firmware 9.60: generated frames may never reach the screen (not fixed yet).
-
-## Reporting a problem
-
-- In the game: **menu > More settings > Report a problem**. It sends the LPZ log (no personal data) and shows your ID. Tell the ID to the developer when you get in touch.
-- On GitHub: fill a [test report](https://github.com/Lilpez/LPZ-Framegen/issues/new?template=test-report.yml).
-
-Settings are saved in `/data/lpz/config.txt`. Logs are in `/data/lpz/*.txt`.
-
-## What testers asked for
-
-| Request | Status |
-| --- | --- |
-| HDR support | v1.2 (experimental, works with HDR on) |
-| Lossless Scaling frame generation | v1.2, from your own copy |
-| Head and upper body flicker when spinning the camera | Fixed in v1.2 (character fix) |
-| Subtitles tearing / doubling while driving | Fixed in v1.2 (subtitle fix) |
-| Frame generation never starting at 60% resolution | Fixed in v1.2 |
-| Game crashing above 60% resolution | Menu limited to 50% / 60% |
-| Screen tearing | Fixed in v1.2 (vsync forced) |
-| Menu not opening on some consoles | v1.2.1: second shortcut (L3 + R3 + Right) and browser menu |
-| Working together with other game patches | v1.2.1: separate memory area, checked before use (feedback welcome) |
-| Menus and cutscenes stuck at 30 FPS | v1.3 |
-| Map, minimap and mission icons at 30 FPS | v1.3 (Lossless) |
-| Crash when closing the game / in rest mode | v1.3 |
-| FPS counter flickering | v1.3 |
-| Update from the PS5 Payload Manager | v1.3 (`payloads.json` source) |
-| Skip intro | Not in LPZ: use VI-Patch (works with LPZ since v1.3.1) |
-| Game freezing at start with VI-Patch intro skip | v1.3.1 |
-| Kernel panic when closing the game | v1.3.1: LPZ stays out of the way while the game closes (feedback welcome) |
-| Character flicker in Performance | v1.2.1 |
-| Firmware 9.60 | Investigating |
-
-## Changelog
-
-**v1.3.1**
-- See [What's new in v1.3.1](#whats-new-in-v131).
-
-**v1.3**
-- See [What's new in v1.3](#whats-new-in-v13).
-
-**v1.2.1**
-- See [What's new in v1.2.1](#whats-new-in-v121). Thanks to the authors of PR #12 and PR #25 for the memory-area findings and the 30 Hz fix.
-
-**v1.2**
-- See [What's new](#whats-new-in-v12).
-
-**v1.1.1**
-- If a mode crashes the game, LPZ switches back to a safe mode and shows a notification.
-
-**v1.1**
-- *Graphics* option (Performance / Native). HDR handling: the game is left untouched in HDR.
-
-**v1.0**
-- First release.
-
-## Uninstall
-
-Remove LPZ Framegen from PS5 Payload Manager and delete the `/data/lpz/` folder.
-
-## Building from source
-
-`source/` has everything needed to rebuild the payloads and the builder (no Lossless Scaling code or data):
-
-- `source/mihawk`: the injector (`main.c`, menu, GPU command lists), the in-game blob, and the MihawkGen shaders and network.
-- `source/vg`: Guard, the block mask, the motion blur and the game-vector shaders (`*.comp`; compiled binaries in `vg/out`).
-- `source/lsfg`: builds the GPU sequence. MihawkGen: `LSFG_MIHAWK=1 LSFG_NAME=MG python mklsfg.py`. The Lossless pack: `LSFG_PSBC=1 LSFG_GUARD=1 LSFG_PACK=1` (what the builder runs).
-- `source/boot3`: prepares the game at launch (third display buffer and memory, resolution, graphics, close and weather fixes).
-- `source/auto`: the resident launcher. It embeds the other two payloads: build boot3 and the injector first, then the launcher with `-DBOOT3_ELF=<path> -DMIHAWK_ELF=<path>`.
-- `source/packer`: the Lossless Builder. `opengnm-psbc` (SPIR-V to PS5 shader compiler) is compiled to WebAssembly with Emscripten (`build_wasm.sh`, with the OS-only adjustments in `patch_psbc_wasm.py`); `make_bundle.py` packs the scripts and LPZ's own shaders for the page.
-
-Shaders are compiled for gfx1030 with Mesa RADV. The payloads build with the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk): set `PS5_PAYLOAD_SDK` and compile the injector with `-DMODE=2 -DAUTO -DNO_LSFG`. "Report a problem" needs a private `source/mihawk/report_topic.h` (template in `report_topic.h.example`); without it the build works and the report is disabled.
-
-## Credits and license
-
-- **MihawkGen** neural frame generation, by **Mihawk**: [github.com/mihawk-99/PS5_MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen) (GPL-3.0-or-later; see `third_party/MihawkGen-LICENSE.md`).
-- **Sword** ([Swordpdf](https://github.com/Swordpdf)), author of [ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg), for ideas shared between both projects.
-- **Darkatek7** and **danzig666**, for the HDR findings (display format, third buffer, testing notes) in the issues and pull requests of this repository.
-- Game patch locations (resolution scale, motion blur, shadows, volumetrics, vignette, close and weather fixes) as found by **[leomars32012-cyber](https://github.com/leomars32012-cyber)**. No code from that project is included.
-- **[opengnm-psbc](https://github.com/PS4-OpenGNM/opengnm-psbc)** (MIT), built on **Mesa** (MIT), with the PS5 patch from **ps5-opengl** (GPL-3.0); **[Pyodide](https://pyodide.org)** (MPL-2.0) runs the builder's Python in the browser.
-- The menu uses the **Inter** font (SIL Open Font License 1.1; see `third_party/Inter-LICENSE.txt`).
-- Built with the **ps5-payload-sdk**.
+- **[LPZ Framegen](https://github.com/Lilpez/LPZ-Framegen)** by **Lilpez**: the payload architecture, display-buffer hook, frame-generation pipeline, Guard, in-game menu and web page that everything here is built on (GPL-3.0-or-later).
+- **[MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)** by **Mihawk**: the neural frame generator and weights (GPL-3.0-or-later; see `third_party/MihawkGen-LICENSE.md`).
+- **[gk-lpz](https://github.com/gangouskhan/gk-lpz)** by **gangouskhan**: the fork whose FPS-unlock approach was ported here.
+- **[GTA VI FPS Unlocker](https://github.com/HSgod/ps5-fpsunlocker-gta6)** by **HSgod**: the research on the 30 FPS cap, frame timing, render resolution, 120 Hz and the close-game fix. Contributors named there: **armanate** (runtime payload architecture), **OverkillLabs3**, **Criminai**, **Eizovoid** (the `CE-108255-1` close-game lead) and **illusionyy** (HDMI 120 Hz negotiation).
+- **[VI-Patch](https://github.com/ZiZc3/VI-Patch)** by **ZiZc3**: the patch set this project is designed to coexist with. Not included. Its credits include illusionyy's [PS Patch System](https://github.com/illusionyy/ps-patch-system), Eizovoid, idarius, TaPiOn-, OverkillLabs3 and others listed in its README.
+- **[leomars32012-cyber](https://github.com/leomars32012-cyber)**: game patch locations (resolution scale, motion blur, shadows, volumetrics, vignette, close and weather fixes) credited by LPZ. No code from that project is included.
+- **thegl0w**: the idea of "one LPZ at a time". **Sword** ([ps5-mvfg](https://github.com/Swordpdf/ps5-mvfg)), **Darkatek7** and **danzig666**: ideas and HDR findings credited by LPZ.
+- **AMD FidelityFX FSR 1 (RCAS)**: the sharpening pass of the FSR mode (MIT).
+- **[opengnm-psbc](https://github.com/PS4-OpenGNM/opengnm-psbc)** (MIT) on **Mesa** (MIT): the shader compiler used by LPZ's builder, which I reused to compile the image filter and the counter.
+- **Inter** font by The Inter Project Authors (SIL Open Font License 1.1; `third_party/Inter-LICENSE.txt`).
+- **[ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk)** and the PS5 homebrew community.
 - **Lossless Scaling** is a product of THS and is not part of this project.
 
-LPZ Framegen is free software, released under the **GNU General Public License v3.0 or later** (see `LICENSE`). It comes with no warranty. Use at your own risk.
+## License
+
+GNU General Public License v3.0 or later, inherited from LPZ Framegen. See `LICENSE`. No warranty. This project is not affiliated with Rockstar Games, Sony or any of the authors above.
