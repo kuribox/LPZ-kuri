@@ -19,8 +19,8 @@
 typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
 #include "../shared/notify_cfg.h"
-static void notify(const char *msg) {   /* [unified] los avisos van SOLO al klog (como VI-Patch): sin aviso emergente */
-  klog_printf("[Kuri-LPZ] %s\n", msg);   /* [unified] aviso -> klog; el emergente solo con notify=1 */
+static void notify(const char *msg) {   /* [unified] aviso de depuracion + klog, como VI-Patch (shared/notify_cfg.h) */
+  kuri_note(msg);
 }
 static pid_t find_game(void) {
   int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0}; size_t sz = 0; pid_t found = -1;

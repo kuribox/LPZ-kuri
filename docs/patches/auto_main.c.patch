@@ -1,5 +1,5 @@
 diff --git a/source/auto/main.c b/source/auto/main.c
-index 52f2ee4..8698660 100644
+index 52f2ee4..62b4984 100644
 --- a/source/auto/main.c
 +++ b/source/auto/main.c
 @@ -18,17 +18,18 @@
@@ -12,8 +12,8 @@ index 52f2ee4..8698660 100644
 -  snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
 -  sceNotificationSend(0xFE, true, buf);
 +#include "../shared/notify_cfg.h"
-+static void notify(const char *msg) {   /* [unified] los avisos van SOLO al klog (como VI-Patch): sin aviso emergente */
-+  klog_printf("[Kuri-LPZ] %s\n", msg);   /* [unified] aviso -> klog; el emergente solo con notify=1 */
++static void notify(const char *msg) {   /* [unified] aviso de depuracion + klog, como VI-Patch (shared/notify_cfg.h) */
++  kuri_note(msg);
  }
  static pid_t find_game(void) {
    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0}; size_t sz = 0; pid_t found = -1;

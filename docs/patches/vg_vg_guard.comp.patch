@@ -1,8 +1,32 @@
 diff --git a/source/vg/vg_guard.comp b/source/vg/vg_guard.comp
-index d616cf3..6e54e65 100644
+index d616cf3..92bac78 100644
 --- a/source/vg/vg_guard.comp
 +++ b/source/vg/vg_guard.comp
-@@ -275,31 +275,35 @@ void main() {
+@@ -230,7 +230,22 @@ void main() {
+ 					bool hc2 = hudat(uco) > 0.02 || hudat(uco + vec2(2.5, 0.0)) > 0.02 || hudat(uco - vec2(2.5, 0.0)) > 0.02;
+ 					bool hp2 = hudat(upo) > 0.02 || hudat(upo + vec2(2.5, 0.0)) > 0.02 || hudat(upo - vec2(2.5, 0.0)) > 0.02;
+ 					if (hc2 && hp2) w = 0.0;
+-					if (w > 0.0) imageStore(outi, o, vec4(mix(G0, hc2 ? ups : ucs, w), 1.0));
++					if (w > 0.0) {
++						// [unified] PUNTITOS: la prueba de arriba compara con UNA muestra nitida del real (relativa al brillo: en lo oscuro, sangre
++						// en el suelo, cualquier detalle la dispara). En texturas finas eso cambiaba pixeles sueltos por la muestra nitida y los
++						// vecinos no -> puntos fijos en la zona mientras haya Guard. Ahora solo cuenta si el gerado sale de la CAJA 3x3 del real
++						// (como un TAA) y el pixel se LLEVA al borde de esa caja (clamp), no se cambia por una muestra: nunca crea un punto
++						// mas claro/oscuro que lo que hay alrededor en el real. Texto duplicado (sale por mucho de la caja) se sigue corrigiendo.
++						vec3 cmn = vec3(1.0), cmx = vec3(0.0), pmn = vec3(1.0), pmx = vec3(0.0);
++						for (int j = 0; j < 9; j++) {
++							vec2 dj = vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5;
++							vec3 a1 = samp4k(curt, uco + dj), a2 = samp4k(prevt, upo + dj);
++							cmn = min(cmn, a1); cmx = max(cmx, a1); pmn = min(pmn, a2); pmx = max(pmx, a2);
++						}
++						float exc = maxc(max(cmn - G0, G0 - cmx)), epv = maxc(max(pmn - G0, G0 - pmx));
++						w *= smoothstep(0.06, 0.16, hc2 ? epv : min(exc, epv));
++						if (w > 0.0) imageStore(outi, o, vec4(mix(G0, hc2 ? clamp(G0, pmn, pmx) : clamp(G0, cmn, cmx), w), 1.0));
++					}
+ 				}
+ 			}
+ 			return;
+@@ -275,34 +290,42 @@ void main() {
  	p_ok = p_ok && pin && hudat(po) < 0.02;
  	if (!(c_ok || p_ok)) return;                                // nao da para conferir: fica o do gerador (ja esta no buffer)
  	vec3 G = imageLoad(outi, o).rgb;                            // o pixel que o gerador fez
@@ -12,20 +36,25 @@ index d616cf3..6e54e65 100644
 +	// real. En texturas de mucho detalle (sangre sobre el suelo, grava) eso cambia unos pixeles si y sus vecinos no: la muestra real es
 +	// nitida y la del gerador mas suave -> puntitos fijos en esa zona mientras haya Guard. Ahora se mide CUANTO se sale de las cajas y el
 +	// cambio es gradual: nada hasta 0.06, completo desde 0.16 (el fantasma de verdad se sale por mucho mas; el borde de la caja no).
-+	float ex = 1e9;
++	float ex = 1e9, exC = 1e9, exP = 1e9;
++	vec3 cmn = vec3(0.0), cmx = vec3(1.0), pmn = vec3(0.0), pmx = vec3(1.0);
 +	// caja de colores (min/max) en la vecindad 3x3 del lugar correcto en el actual y en el anterior
  	if (c_ok) {
- 		vec3 mn = vec3(1.0), mx = vec3(0.0);
- 		for (int j = 0; j < 9; j++) { vec3 a = samp4k(curt, co + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
+-		vec3 mn = vec3(1.0), mx = vec3(0.0);
+-		for (int j = 0; j < 9; j++) { vec3 a = samp4k(curt, co + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
 -		if (all(greaterThanEqual(G, mn - TOL)) && all(lessThanEqual(G, mx + TOL))) return;
-+		vec3 dd = max(mn - G, G - mx); ex = min(ex, max(dd.r, max(dd.g, dd.b)));
++		cmn = vec3(1.0); cmx = vec3(0.0);
++		for (int j = 0; j < 9; j++) { vec3 a = samp4k(curt, co + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); cmn = min(cmn, a); cmx = max(cmx, a); }
++		exC = maxc(max(cmn - G, G - cmx)); ex = min(ex, exC);
  	}
 -	// idem no anterior
  	if (p_ok) {
- 		vec3 mn = vec3(1.0), mx = vec3(0.0);
- 		for (int j = 0; j < 9; j++) { vec3 a = samp4k(prevt, po + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
+-		vec3 mn = vec3(1.0), mx = vec3(0.0);
+-		for (int j = 0; j < 9; j++) { vec3 a = samp4k(prevt, po + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); mn = min(mn, a); mx = max(mx, a); }
 -		if (all(greaterThanEqual(G, mn - TOL)) && all(lessThanEqual(G, mx + TOL))) return;
-+		vec3 dd = max(mn - G, G - mx); ex = min(ex, max(dd.r, max(dd.g, dd.b)));
++		pmn = vec3(1.0); pmx = vec3(0.0);
++		for (int j = 0; j < 9; j++) { vec3 a = samp4k(prevt, po + vec2(float(j % 3 - 1), float(j / 3 - 1)) * 1.5); pmn = min(pmn, a); pmx = max(pmx, a); }
++		exP = maxc(max(pmn - G, G - pmx)); ex = min(ex, exP);
  	}
 -	// PARADO NA TELA (a "mascara reativa" dos apps de PC): sombra e luz andam com o carro/camera, mas o vetor ali e o do
 -	// asfalto. Se o pixel do gerador existe no MESMO lugar da tela no atual E no anterior, e coisa que acompanha a camera
@@ -50,9 +79,16 @@ index d616cf3..6e54e65 100644
 +	float wg = smoothstep(0.06, 0.16, ex);
 +	if (wg <= 0.0) return;
  	// inventado (nao existe em nenhum dos dois): versao segura (atual deslocado pelo vetor; senao o anterior)
++	// [unified] PUNTITOS: antes se cambiaba por la muestra nitida del real (cs/ps); en texturas finas eso dejaba pixeles sueltos distintos
++	// de sus vecinos del gerador. Ahora el pixel se lleva al borde de la caja del real mas cercana (clamp, como un TAA): mismo efecto
++	// contra el fantasma (sale por mucho y queda dentro de lo que hay alli en el real) sin crear puntos.
  	vec3 cs = samp4k(curt, co), ps = samp4k(prevt, po);
- 	vec3 res = c_ok ? cs : ps;
-@@ -313,5 +317,5 @@ void main() {
+-	vec3 res = c_ok ? cs : ps;
++	vec3 res = (c_ok && (!p_ok || exC <= exP)) ? clamp(G, cmn, cmx) : clamp(G, pmn, pmx);
+ 	{
+ 		// cabelo pontilhado (profundidade alternando entre vizinhos): mistura suave, o vetor nao tem o balanco do cabelo
+ 		float d0 = texelFetch(dpt, cri, 0).x; int flips = 0;
+@@ -313,5 +336,5 @@ void main() {
  		}
  		if (flips >= 3) res = (cs + ps) * 0.5;
  	}
