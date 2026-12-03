@@ -8,9 +8,12 @@
 //       w[6] = int8 x4: temperatura, gamma, negros, blancos
 //       w[7] = int8 x3: rojo, verde, azul (ganancia por canal)
 //       w[8] = fuerza de la nitidez (float; 0 = sin nitidez), w[9] = modo (0 Standard = unsharp con limite, 1 = FSR RCAS)
-// PHASE 0 / 1: la nitidez lee 4 vecinos, y en el sitio eso es una carrera. Se hace en 2 pasadas tipo tablero de ajedrez: la 0
-//   escribe los pixeles (x+y) pares leyendo solo impares (que nadie toca en esa pasada); la 1 los impares leyendo los pares
-//   ya ajustados. PHASE 2: solo color, todos los pixeles de una vez.
+// Tres dispatches, en este orden:
+//   PHASE 0 y 1 = NITIDEZ. Leer vecinos en el sitio es una carrera entre grupos, asi que va en 2 pasadas tipo tablero de ajedrez:
+//     la 0 escribe los pixeles (x+y) pares leyendo solo impares (que nadie toca en esa pasada); la 1 los impares leyendo los pares
+//     ya afilados. Los 4 vecinos de la cruz y los 8 "de caballo" ((+-2,+-1), (+-1,+-2)) tienen siempre la paridad contraria,
+//     asi que el radio de desenfoque es de ~2 px (el 1 px de antes casi no se notaba sobre una imagen reescalada por el juego).
+//   PHASE 2 = COLOR en todos los pixeles (niveles, canales, contraste, saturacion, gamma).
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0, rgba8) uniform image2D img;
 layout(std430, binding = 1) readonly buffer UI { uint w[]; } ui;
@@ -38,10 +41,7 @@ vec3 grade(vec3 c) {
 	if (gam != 1.0) c = pow(c, vec3(1.0 / gam));
 	return c;
 }
-vec3 at(ivec2 q, bool raw) {
-	vec3 v = imageLoad(img, clamp(q, ivec2(0), SZ - 1)).rgb;
-	return raw ? v : grade(v);
-}
+vec3 L(ivec2 q) { return imageLoad(img, clamp(q, ivec2(0), SZ - 1)).rgb; }
 
 void main() {
 	ivec2 g = ivec2(gl_GlobalInvocationID.xy);
@@ -53,28 +53,30 @@ void main() {
 	if (p.x >= SZ.x || p.y >= SZ.y) return;
 	if (ui.w[4] != 0x46584F4Eu) return;
 	vec4 src = imageLoad(img, p);
-	vec3 e = grade(src.rgb);
-#if PHASE != 2
+#if PHASE == 2
+	imageStore(img, p, vec4(grade(src.rgb), src.a));
+#else
 	float amount = F(8u);
-	if (amount > 0.0) {
-		bool raw = (PHASE == 1);   // en la pasada 1 los vecinos (pares) ya estan ajustados
-		vec3 b = at(p + ivec2(0, -1), raw), d = at(p + ivec2(-1, 0), raw), f = at(p + ivec2(1, 0), raw), h = at(p + ivec2(0, 1), raw);
-		vec3 mn = min(min(min(b, d), min(f, h)), e);
-		vec3 mx = max(max(max(b, d), max(f, h)), e);
-		if (ui.w[9] == 0u) {
-			// Standard: unsharp de cruz, con el sobreimpulso limitado al 30% del rango local (sin halos duros)
-			vec3 avg = (b + d + f + h) * 0.25;
-			vec3 lim = (mx - mn) * 0.3;
-			e = clamp(e + amount * (e - avg), mn - lim, mx + lim);
-		} else {
-			// FSR 1 RCAS (FidelityFX, MIT): amount = 2^-stops
-			vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
-			vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
-			vec3 lobeRGB = max(-hitMin, hitMax);
-			float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * amount;
-			e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
-		}
+	if (amount <= 0.0) return;
+	vec3 e = src.rgb;
+	vec3 b = L(p + ivec2(0, -1)), d = L(p + ivec2(-1, 0)), f = L(p + ivec2(1, 0)), h = L(p + ivec2(0, 1));
+	vec3 mn = min(min(min(b, d), min(f, h)), e);
+	vec3 mx = max(max(max(b, d), max(f, h)), e);
+	if (ui.w[9] == 0u) {
+		// Standard: unsharp con desenfoque de radio ~2 px (4 vecinos de cruz + 8 de caballo); el sobreimpulso se limita al 30% del rango local
+		vec3 k8 = L(p + ivec2(-2, -1)) + L(p + ivec2(2, -1)) + L(p + ivec2(-2, 1)) + L(p + ivec2(2, 1))
+		        + L(p + ivec2(-1, -2)) + L(p + ivec2(1, -2)) + L(p + ivec2(-1, 2)) + L(p + ivec2(1, 2));
+		vec3 blur = (b + d + f + h) * 0.125 + k8 * 0.0625;
+		vec3 lim = (mx - mn) * 0.3;
+		e = clamp(e + amount * (e - blur), mn - lim, mx + lim);
+	} else {
+		// FSR 1 RCAS (FidelityFX, MIT): amount = 2^-stops
+		vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
+		vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
+		vec3 lobeRGB = max(-hitMin, hitMax);
+		float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * amount;
+		e = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
 	}
-#endif
 	imageStore(img, p, vec4(clamp(e, 0.0, 1.0), src.a));
+#endif
 }

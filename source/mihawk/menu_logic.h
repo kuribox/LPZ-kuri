@@ -95,10 +95,10 @@ static int g_weather_raw = 2;   /* [unified] weather_fix: 0 off, 1 siempre, 2 au
 static struct { int on, mode, sharp, bri, con, sat, vib, tmp, gam, blk, wht, r, g, b; } g_fx = {0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 #define NFXS 9
 static const char *const FXS_NAME[NFXS] = {"Off", "1 (soft)", "2", "3", "4 (default)", "5", "6", "7", "8 (strong)"};
-static const float FXS_AMT[NFXS] = {0.0f, 0.5f, 0.8f, 1.1f, 1.5f, 2.0f, 2.6f, 3.3f, 4.2f};          /* Standard: unsharp con limite: sale = e + k * (e - media de los 4 vecinos) */
+static const float FXS_AMT[NFXS] = {0.0f, 0.35f, 0.6f, 0.9f, 1.2f, 1.6f, 2.1f, 2.7f, 3.5f};          /* Standard: unsharp de radio ~2 px: sale = e + k * (e - desenfoque) */
 static const float FXR_STOPS[NFXS] = {0.0f, 1.6f, 1.3f, 1.0f, 0.7f, 0.45f, 0.25f, 0.1f, 0.0f};      /* FSR: RCAS de FidelityFX, escala = 2^-stops */
 static const char *const FXM_NAME[2] = {"Standard", "FSR (RCAS)"};
-static int fx_want_mode(void) { return g_fx.on ? (g_fx.sharp ? 2 : 1) : 0; }   /* 0 no, 1 solo color, 2 nitidez + color */
+static int fx_want_mode(void) { return g_fx.on ? 2 : 0; }   /* 0 no, 2 = nitidez (2 fases) + color; la nitidez 0 = sale al instante: encender/apagar el filtro es lo unico que remonta */
 static uint32_t fx_pk(int a, int b, int c, int d) { return (uint32_t)(uint8_t)a | ((uint32_t)(uint8_t)b << 8) | ((uint32_t)(uint8_t)c << 16) | ((uint32_t)(uint8_t)d << 24); }
 /* las 6 palabras 4..9 del buffer UI que lee fx.comp: 4 = "FXON" (sin ella el kernel no hace nada), 5..7 = pasos -10..10 empaquetados (int8),
  * 8 = fuerza de la nitidez (float; 0 = sin nitidez), 9 = modo (0 Standard, 1 FSR RCAS) */
@@ -280,7 +280,7 @@ static void ui_build(void) {
     switch (g_sel) {
     case AF_ON: h1 = "Sharpen + color on the final image."; h2 = "Works with any generator. SDR only."; break;
     case AF_MODE: h1 = "Standard: strong, local-contrast sharpen."; h2 = "FSR (RCAS): AMD FSR1's sharpen pass, subtler."; break;
-    case AF_SHARP: h1 = "Sharpens every frame (real and generated)."; h2 = "Off<->level re-mounts (a moment)."; break;
+    case AF_SHARP: h1 = "Sharpens every frame (real and generated)."; h2 = "Takes effect right away."; break;
     case AF_RESET: h1 = "Sharpen back to 4 / Standard, colors to 0."; h2 = "The On/Off switch is not changed."; break;
     default: h1 = "Brightness, contrast, color, blacks, whites."; break;
     }

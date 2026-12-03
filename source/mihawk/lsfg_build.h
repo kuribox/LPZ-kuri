@@ -202,8 +202,8 @@ static uint32_t *gpu_ts(uint32_t *at, uint64_t a) {
 static uint32_t *fx_emit(uint32_t *at, int k, uint64_t mk, uint32_t *val) {
   if (!g_fxm) return at;
   static const uint32_t z0[1] = {0}; uint64_t table = g_va + g_fx_tbl + (uint64_t)k * 64;
-  if (g_fxm == 2) { at = lp_emit(at, &FXP[0], table, mk, (*val)++, z0, 0); at = lp_emit(at, &FXP[1], table, mk, (*val)++, z0, 0); }
-  else at = lp_emit(at, &FXP[2], table, mk, (*val)++, z0, 0);
+  if (g_fxm == 2) { at = lp_emit(at, &FXP[0], table, mk, (*val)++, z0, 0); at = lp_emit(at, &FXP[1], table, mk, (*val)++, z0, 0); }   /* nitidez (tablero de ajedrez) */
+  at = lp_emit(at, &FXP[2], table, mk, (*val)++, z0, 0);                                                                          /* color en todos los pixeles */
   return at;
 }
 static int g_prof_pass[24], g_prof_n;   /* perfil por passe: indice do passe de cada marca */

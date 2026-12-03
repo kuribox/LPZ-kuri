@@ -202,7 +202,7 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
   return rc;
 }
 #include "../shared/unlock.h"   /* [unified] desbloqueo de FPS + 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
-static int g_unlock_mode, g_ul_cap60, g_ul_hdmi_ours, g_ul_div_done;
+static int g_unlock_mode, g_ul_cap60, g_ul_hdmi_ours, g_ul_div_done, g_u60;
 
 /* ---------------------------------------------------------------- descritores GFX10 */
 static uint64_t g_va, g_game[2], g_gen;
@@ -594,7 +594,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
       if (g_ovk >= 0 && g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;
       const uint32_t *cs[3] = {FX0_CODE, FX1_CODE, FX2_CODE}; const unsigned cn[3] = {sizeof FX0_CODE, sizeof FX1_CODE, sizeof FX2_CODE};
       const uint32_t r1[3] = {FX0_R1, FX1_R1, FX2_R1}, r2[3] = {FX0_R2, FX1_R2, FX2_R2};
-      uint64_t pos = a + 256; int first = want == 2 ? 0 : 2, last = want == 2 ? 1 : 2, okfx = 1;
+      uint64_t pos = a + 256; int first = want == 2 ? 0 : 2, last = 2, okfx = 1;
       for (int i = first; i <= last; i++) { g_fxk[i] = (struct lp_kernel){(uint32_t)pos, r1[i], r2[i], 8, 8, 1, 0, 0, 1}; pos = (pos + cn[i] + 255) & ~255ULL; }
       if (pos > lim) okfx = 0;
       if (okfx) { g_fx_tbl = a; g_fxm = want; { FILE *mk = fopen("/data/lpz/fx_em_teste", "w"); if (mk) fclose(mk); }   /* marcador: si cae antes de los 15 s, la proxima vez arranca sin filtro */
@@ -638,7 +638,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
            (!g_fxm || (upload(pid, g_va + g_fx_tbl, fxt, sizeof fxt, f, "filtro tabelas") == 0 &&
                        (g_fxm == 1 || (upload(pid, g_va + g_fxk[0].off, fxc[0], sizeof FX0_CODE, f, "filtro 0") == 0 && upload(pid, g_va + g_fxk[1].off, fxc[1], sizeof FX1_CODE, f, "filtro 1") == 0)) &&
-                       (g_fxm == 2 || upload(pid, g_va + g_fxk[2].off, fxc[2], sizeof FX2_CODE, f, "filtro 2") == 0))) &&
+                       upload(pid, g_va + g_fxk[2].off, fxc[2], sizeof FX2_CODE, f, "filtro 2") == 0)) &&
            upload(pid, g_va + g_lp->off_mark, zero, 0x1000, f, "marcas") == 0 &&
            upload(pid, g_va + g_lp->off_const, g_lp->consts, g_lp->consts_len, f, "constantes") == 0 &&
            upload(pid, g_va + g_lp->off_stream, streams, 8 * MH_STREAM_SLOT, f, "listas") == 0 &&
@@ -1372,6 +1372,8 @@ int main(void) {
           if (vt0 >= 0 && s.vbl_count > vb0) {
             double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
+            { int u60 = g_unlock_mode && hz > 20 && hz < 90;   /* [unified] pantalla a 60 Hz con desbloqueo: el juego corre libre y la frame gen genera solo si la cola de la pantalla tiene sitio */
+              if (u60 != g_u60) { g_u60 = u60; SETI(unlock60, u60); fprintf(f, "t=%d tela %.0f Hz con desbloqueo: %s\n", t, hz, u60 ? "el juego corre libre, la frame gen genera mientras la cola de la pantalla lo permite" : "modo normal (2 trocas por cuadro)"); } }
             if (hz >= 110 && g_unlock_mode && g_ul_cap60 && !g_ul_hdmi_ours && !g_ul_div_done) {   /* [unified] 120 Hz negociado por VI-Patch: los divisores los pongo yo (idempotentes) */
               g_ul_div_done = 1; ul_dividers(pid, f); }
             if (hz > 90 && !g_unlock_mode && !hz120_warned) { hz120_warned = 1;
@@ -1379,6 +1381,8 @@ int main(void) {
           }
           vb0 = s.vbl_count; vt0 = t;
         } }
+      if (g_fxm && t % 60 == 20 && s.pipe_kind >= 1) { uint32_t uw[6] = {0}; kernel_proc_copyout(pid, s.va + g_lp->off_ui + 16, uw, sizeof uw);
+        fprintf(f, "t=%d filtro: modo %d, palabras UI 4..9 en la GPU = %#x %#x %#x %#x %#x(%.3f) %#x\n", t, g_fxm, uw[0], uw[1], uw[2], uw[3], uw[4], *(float *)&uw[4], uw[5]); }
       if (t % 30 == 5 && s.pipe_kind >= 1 && g_lp->scr_wave) {    /* registrador de scratch do jogo (guardado pela lista) */
         uint32_t tr = 0xdeadbeef; kernel_proc_copyout(pid, s.va + g_lp->off_mark + 0x100, &tr, 4);
         fprintf(f, "t=%d TMPRING do jogo=%#x (o nosso=%#x)\n", t, tr, g_lp->scr_waves | ((g_lp->scr_wave >> 10) << 12));

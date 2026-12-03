@@ -162,6 +162,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
       if (s->mode == 1) mh_snapshot(s, idx);
       else {
         int late = 0;                               /* o jogo atrasou: dois quadros gerados em vez de um */
+        int skipgen = 0;                            /* [unified] 60 Hz + desbloqueo: la cola de la pantalla (60/s) no da para 2 trocas por cuadro real */
         uint32_t held = 0;                          /* quanto o limitador de fila segurou este quadro */
         if (s->fn_flipstatus) {                     /* diagnostico de ritmo + limitador de fila */
           uint64_t st[16]; for (int q = 0; q < 16; q++) st[q] = 0;
@@ -184,7 +185,10 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
             s->dbl_acc = acc;
           } else s->dbl_acc = 0;
           int32_t lim = s->fila_max;   /* (30/11) sempre 2 trocas por quadro do jogo: gerado + real, ou o real 2x */
-          if (lim > 0 && s->fn_usleep && s->rate_mode) {
+          if (s->unlock60 && s->rate_mode) {           /* [unified] no se frena el juego: si la cola ya tiene pendientes, este cuadro no genera (1 troca) */
+            if ((int32_t)pend >= (lim > 0 ? lim : 2)) skipgen = 1;
+            late = 0;
+          } else if (lim > 0 && s->fn_usleep && s->rate_mode) {
             /* (0019) piso: o jogo nao passa para a tela antes de min_ticks (28 ms) depois da liberacao anterior -> nunca
              * corre a 60 (velocidade 2x). O injetor so liga min_ticks enquanto a frame gen esta gerando quadros. */
             while (((int32_t)pend > lim || now - s->rel_tsc < s->min_ticks) && waited < 40000) {
@@ -211,7 +215,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           s->rate_mode = want; s->rate_set++; s->rate_tick = 0;
         }
         int dup = 1;
-        if (s->fg_on) {
+        if (s->fg_on && !skipgen) {
           if (late && s->gen_idx2 >= 0 && idx >= 0 && idx <= 1 && s->dbl_words[idx] && mh_live(s, (struct agc_cb *)dcb, idx, handle, 0, 1)) {
             dup = 0;
             s->gen_frames += 2; s->dbl_frames++; s->dbl_acc -= (int64_t)s->dbl_ticks;
@@ -221,7 +225,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
             s->gen_frames++; dup = 0;
             ((fn_setflip_t)s->fn_setflip)(dcb, handle, s->gen_idx, mode, arg);   /* quadro gerado no 3o buffer */
           }
-        } else if (mh_live(s, (struct agc_cb *)dcb, idx, handle, 1, 0)) s->solo_frames++;
+        } else if (mh_live(s, (struct agc_cb *)dcb, idx, handle, 1, 0)) { s->solo_frames++; if (skipgen) dup = 0; }   /* [unified] sin generado por falta de cola: el real va 1 vez (no 2) */
         /* 30/11: a saida fica sempre em 60 Hz. Sem quadro gerado neste quadro (frame gen desligada, carregando, pausada)
          * o quadro REAL vai 2x para a tela: o jogo continua a 30 (antes, com uma troca so, ele disparava para 60). */
         if (dup && s->rate_mode == 1 && idx >= 0 && idx <= 1) {
