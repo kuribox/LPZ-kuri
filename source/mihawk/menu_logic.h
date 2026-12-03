@@ -138,6 +138,7 @@ static int preset_guess(void) {   /* el preset sale de lo que esta puesto */
     if (p->fx == g_set.fx && p->blur == g_set.blur && p->unlock == g_unlock && p->hz == g_hz120 && (p->filt ? fok : !fon)) return i; }
   return PRESET_CUSTOM;
 }
+#include "../shared/vipatch_cfg.h"   /* [unified] pestana VI-Patch */
 static int g_payload_off = 0;   /* [unified] interruptor general (solo en la pagina web): 1 = el payload no hace nada */
 static int g_web_view = 0;       /* 1 mientras la pagina web arma sus filas (hay filas que el panel del juego no muestra) */
 static int g_unlock = 1, g_unlock_boot = 1;   /* [unified] unlock=1: 60 FPS reales + framegen a 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
@@ -268,11 +269,25 @@ static const char *BLUR_NAME[] = {"Off", "Low", "Medium", "High"};
 #define FX_FULL 23u   /* (0026) Image fixes "Full" = as do Balanced */
 #define FXWORD() (g_hdr_now ? (g_hdr_guard ? (0x40000000u | FX_PERF) : 0x80000000u) : ((uint32_t)g_set.fx | ((uint32_t)g_set.blur << 8)))   /* HDR: so Performance, sem vetores, sem blur; hdr_guard=0: gerador puro */
 static int g_menu_open, g_sel, g_page;
+/* [unified] pestana "VI-Patch" (pagina 4): solo existe si /data/vi-patch/vipatch.txt existe. Items: 0..n-1 = opciones, n = Reload, n+1 = Back (oculto) */
+#define VPW 11   /* opciones visibles a la vez en el menu del juego (la pagina web las muestra todas) */
+static int g_vp_off, g_vp_run;
+static int npages(void) { return vp_installed() ? 5 : 4; }
+static int page_items(int p) { return p == 4 ? g_vp_n + 2 : p == 3 ? NFC : p == 2 ? NFX : p ? NADV : NMAIN; }
+static void vp_refresh(void) { vp_load(); g_vp_run = vp_running(); }
+static int vp_win(void) {   /* ventana de opciones: que el seleccionado se vea */
+  if (g_vp_n <= VPW) return g_vp_off = 0;
+  if (g_sel < g_vp_n) { if (g_sel < g_vp_off) g_vp_off = g_sel; if (g_sel >= g_vp_off + VPW) g_vp_off = g_sel - VPW + 1; }
+  if (g_vp_off > g_vp_n - VPW) g_vp_off = g_vp_n - VPW;
+  if (g_vp_off < 0) g_vp_off = 0;
+  return g_vp_off;
+}
 static char g_player_id[12] = "------";   /* ID fixo deste console (aparece no menu e vai no report) */
 static int g_report_req;   /* "Report a problem" pedido no menu (o laco principal envia) */
 static int g_ovmenu, g_ov_ready, g_ov_dirty;   /* menu bonito (modos com Guard): ativo / imagem enviada / redesenhar */
 static char g_h1[64], g_h2[64]; static int g_hwarn;   /* explicacao do item selecionado (2 linhas) */
-static int item_hidden(int page, int i) { if (page == 1 && (i == AV_REPORT || i == AV_VIG || i == AV_WEATHER)) return 1;   /* [unified] clima y vignette: de VI-Patch */
+static int item_hidden(int page, int i) { if (page == 4) return i == g_vp_n + 1;   /* Back: con L1/R1 y O se vuelve */
+  if (page == 1 && (i == AV_REPORT || i == AV_VIG || i == AV_WEATHER)) return 1;   /* [unified] clima y vignette: de VI-Patch */
     /* [unified] sin "Report a problem" (no soy el autor original) */
   if (page == 2) return g_ovmenu && i == AF_BACK; if (page == 3) return g_ovmenu && i == AC_BACK; return (g_ovmenu && (page ? i == AV_BACK : i == IT_CLOSE)) || (page && (i == AV_BLUR || i == AV_FIX) && g_hdr_now) || (page && i == AV_HDR) || (!page && i == IT_POWER) || (!page && i == IT_RELOAD && !g_ovmenu); }   /* IT_POWER: solo desde la pagina web (con el mando seria facil apagarlo sin querer) */   /* HDR: funciona sozinho (so avisa); sem opcao no menu */   /* no painel, o rodape ja diz Close/Back */
 static char g_msg[64];
@@ -286,7 +301,7 @@ static void ui_build(void) {
   fx_words((uint32_t *)g_ui + 4);       /* [unified] filtro de imagen: palabras 4..9 */
   g_ov_dirty = 1;
   char v[64]; const char *h1 = "", *h2 = "";
-  ui_line(0, 5, g_page ? "  KURI - LPZ  >  More settings" : "  KURI - LPZ");
+  ui_line(0, 5, g_page == 4 ? "  KURI - LPZ  >  VI-Patch" : g_page ? "  KURI - LPZ  >  More settings" : "  KURI - LPZ");
   ui_line(1, 3, "  60 FPS keeps running behind this menu");
   if (!g_page) {
     const struct preset *pr = &PRESETS[g_set.preset];
@@ -307,6 +322,15 @@ static void ui_build(void) {
     case IT_POWER: h1 = "Master switch: Off = LPZ does nothing."; h2 = "On again applies at the next game launch."; break;
     case IT_CLOSE: h1 = "Saves your settings and closes this menu."; break;
     }
+  } else if (g_page == 4) {   /* [unified] VI-Patch */
+    int o = vp_win(), cnt = g_vp_n - o < VPW ? g_vp_n - o : VPW;
+    for (int i = 0; i < cnt; i++) ui_item(1 + i, g_sel == o + i, g_vp_name[o + i], g_vp_val[o + i] ? "On" : "Off");
+    ui_action(12, g_sel == g_vp_n, "VI-Patch: reload payload");
+    static char hs[64], hn[64];
+    snprintf(hs, sizeof hs, "VI-Patch is %s.", g_vp_run ? "running" : "not running");
+    if (g_vp_n > VPW) snprintf(hn, sizeof hn, "Options %d-%d of %d. VI-Patch reads them at game start.", o + 1, o + cnt, g_vp_n);
+    else snprintf(hn, sizeof hn, "VI-Patch reads these when the game starts.");
+    h1 = hs; h2 = hn;
   } else if (g_page == 2) {   /* [unified] filtro de imagen */
     ui_item(1, g_sel == AF_ON, "Image filter", g_fx.on ? "On" : "Off");
     ui_item(2, g_sel == AF_MODE, "Sharpen mode", FXM_NAME[g_fx.mode]);
@@ -428,6 +452,14 @@ static void menu_view(struct md_view *v) {
     if (*msg) { ROW(MD_HELP, 0, 0, 0, 0, 0, 1, msg, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, "", 0); }
     else { ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h1, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h2, 0); }
     ROW(MD_FOOTER, 0, 0, 0, 0, 0, 0, "Close", combo_pretty(g_set.c_menu));
+  } else if (g_page == 4) {   /* [unified] VI-Patch: las opciones salen de su vipatch.txt */
+    int o = g_web_view ? 0 : vp_win(), cnt = g_web_view ? g_vp_n : (g_vp_n - o < VPW ? g_vp_n - o : VPW);
+    ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "VI-Patch", LPZ_VERSION);
+    for (int i = 0; i < cnt; i++) ROW(MD_TOGGLE, g_sel == o + i, (uint8_t)g_vp_val[o + i], 0, 0, 0, 0, g_vp_name[o + i], 0);
+    ROW(MD_ACTION, g_sel == g_vp_n, 1, 0, 0, 0, 0, "VI-Patch: reload payload", 0);
+    if (*msg) { ROW(MD_HELP, 0, 0, 0, 0, 0, 1, msg, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, "", 0); }
+    else { ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h1, 0); ROW(MD_HELP, 0, 0, 0, 0, 0, 0, g_h2, 0); }
+    ROW(MD_FOOTER, 0, 0, 0, 0, 0, 0, "Back", 0);
   } else if (g_page == 2) {   /* [unified] filtro de imagen: nitidez + color, cualquier generador */
     int off = !g_fx.on;
     ROW(MD_HEADER, 0, 1, 0, 0, 0, 0, "Image filter", LPZ_VERSION);
@@ -484,7 +516,7 @@ static void menu_view(struct md_view *v) {
     ROW(MD_FOOTER, 0, 0, 0, 0, 0, 0, "Back", 0);
   }
   #undef ROW
-  v->n = n; v->page = g_page;
+  v->n = n; v->page = g_page; v->np = npages();
 }
 
 /* aplica no jogo o que vale na hora */
@@ -542,12 +574,23 @@ static void fc_change(int sel, int d, uint32_t pressed) {   /* pagina 3 */
   }
   settings_save();
 }
+static void vp_change(int sel, uint32_t pressed) {   /* [unified] pagina 4: VI-Patch */
+  if (sel < g_vp_n) {
+    g_vp_val[sel] = !g_vp_val[sel];
+    if (vp_save(sel)) { vp_refresh(); snprintf(g_msg, sizeof g_msg, "  Could not write vipatch.txt"); }
+    else snprintf(g_msg, sizeof g_msg, "  %s: %s. Applies at the next game start", g_vp_name[sel], g_vp_val[sel] ? "on" : "off");
+  } else if (sel == g_vp_n && (pressed & BT_CROSS)) {
+    char m[96]; int rc = vp_reload(m, sizeof m); (void)rc; g_vp_run = vp_running();
+    snprintf(g_msg, sizeof g_msg, "  %s", m);
+  }
+}
 /* muda o item 'sel' da pagina 'page' (botao: BT_RIGHT, BT_LEFT ou BT_CROSS). Usado pelo controle e pela pagina web. */
 static void menu_change(int page, int sel, uint32_t pressed) {
   int d = (pressed & BT_RIGHT) ? 1 : (pressed & BT_LEFT) ? -1 : (pressed & BT_CROSS) ? 1 : 0;
   if (!d) return;
   g_msg[0] = 0;
-  if (page == 2) fx_change(sel, d, pressed);   /* [unified] */
+  if (page == 4) vp_change(sel, pressed);   /* [unified] */
+  else if (page == 2) fx_change(sel, d, pressed);
   else if (page == 3) fc_change(sel, d, pressed);
   else if (!page) switch (sel) {
   case IT_POWER:   /* [unified] interruptor general (web): se guarda ya; el injector se retira solo, el launcher no vuelve a tocar el juego */
@@ -611,7 +654,7 @@ static uint64_t g_hold_menu_ms, g_hold_fg_ms, g_repeat_ms;
 static int g_combo_fired;
 static void notify(const char *);
 static uint32_t g_tab_arm;   /* [unified] L1 o R1 apretado SOLO: al soltarlo cambia de pestana */
-static void menu_tab(int d) { g_page = (g_page + 4 + d) % 4; g_sel = 0; while (g_sel < 23 && item_hidden(g_page, g_sel)) g_sel++; g_msg[0] = 0; }
+static void menu_tab(int d) { int np = npages(); if (g_page >= np) g_page = 0; g_page = (g_page + np + d) % np; if (g_page == 4) { vp_refresh(); g_vp_off = 0; } g_sel = 0; while (g_sel < 23 && item_hidden(g_page, g_sel)) g_sel++; g_msg[0] = 0; }
 static uint32_t g_taps;   /* (0020) botoes vistos pelo gancho do controle desde a ultima leitura (toque rapido) */
 static void menu_tick(pid_t pid, uint32_t b, uint64_t now_ms, FILE *log) {
   uint32_t cm = COMBOS[g_set.c_menu].mask, cf = COMBOS[g_set.c_fg].mask;
@@ -649,7 +692,7 @@ static void menu_tick(pid_t pid, uint32_t b, uint64_t now_ms, FILE *log) {
       if (pressed & (BT_UP | BT_DOWN)) g_repeat_ms = now_ms + 350;
       else if (now_ms >= g_repeat_ms) { nav |= b & (BT_UP | BT_DOWN); g_repeat_ms = now_ms + 120; }
     }
-    int nit = g_page == 3 ? NFC : g_page == 2 ? NFX : g_page ? NADV : NMAIN;
+    int nit = page_items(g_page);
     if (nav & BT_UP) { do g_sel = (g_sel + nit - 1) % nit; while (item_hidden(g_page, g_sel)); changed = 1; }
     if (nav & BT_DOWN) { do g_sel = (g_sel + 1) % nit; while (item_hidden(g_page, g_sel)); changed = 1; }
     int d = (pressed & BT_RIGHT) ? 1 : (pressed & BT_LEFT) ? -1 : (pressed & BT_CROSS) ? 1 : 0;

@@ -51,13 +51,13 @@ static size_t w_js(char *o, size_t n, const char *t) {   /* texto JSON entre asp
 static size_t web_state(char *o, size_t n, int page, int sel) {
   int gp = g_page, gs = g_sel, od = g_ov_dirty, hw = g_hwarn; char h1[64], h2[64]; memcpy(h1, g_h1, 64); memcpy(h2, g_h2, 64);
   static uint8_t ui_keep[MH_UI_BYTES]; memcpy(ui_keep, g_ui, sizeof g_ui);
-  int nit = page == 3 ? NFC : page == 2 ? NFX : page ? NADV : NMAIN; static int map[24]; for (int i = 0; i < 24; i++) map[i] = -1;
+  int nit = page_items(page); static int map[40]; for (int i = 0; i < 40; i++) map[i] = -1;
   static struct md_view v;
   g_page = page; g_web_view = 1;
   for (int i = 0; i < nit; i++) { g_sel = i; menu_view(&v); for (int r = 0; r < v.n; r++) if (v.r[r].sel && map[r] < 0) map[r] = i; }
   g_sel = sel; ui_build(); menu_view(&v); g_web_view = 0;
   char upd[24] = ""; { FILE *u = fopen("/data/lpz/update.txt", "r"); if (u) { if (fgets(upd, sizeof upd, u)) upd[strcspn(upd, "\r\n\"\\")] = 0; fclose(u); } }   /* versao nova (o launcher grava) */
-  size_t L = (size_t)snprintf(o, n, "{\"page\":%d,\"sel\":%d,\"open\":%d,\"game\":%d,\"upd\":\"%s\",\"err\":", page, sel, g_menu_open, WEB_IN_GAME, upd);
+  size_t L = (size_t)snprintf(o, n, "{\"page\":%d,\"sel\":%d,\"open\":%d,\"game\":%d,\"upd\":\"%s\",\"np\":%d,\"err\":", page, sel, g_menu_open, WEB_IN_GAME, upd, npages());
   L += w_js(o + L, n - L, fb_msg()); L += (size_t)snprintf(o + L, n - L, ",\"rows\":[");
   for (int r = 0; r < v.n && L < n - 400; r++) {
     const struct md_row *w = &v.r[r];
@@ -82,11 +82,11 @@ static void web_serve(int s) {
   if (!strncmp(req, "GET / ", 6) || !strncmp(req, "GET /? ", 7)) { ct = "text/html; charset=utf-8"; bl = sizeof WEB_HTML - 1; memcpy(body, WEB_HTML, bl); }
   else if (!strncmp(req, "GET /state?", 11) || !strncmp(req, "POST /act?", 10)) {
     web_before();
-    int p = w_arg(req, "p="); if (p < 0 || p > 3) p = 0; int sl = w_arg(req, "s="); if (sl < 0 || sl >= (p == 3 ? NFC : p == 2 ? NFX : p ? NADV : NMAIN)) sl = 0;
+    int p = w_arg(req, "p="); if (p < 0 || p >= npages()) p = 0; if (p == 4) vp_refresh(); int sl = w_arg(req, "s="); if (sl < 0 || sl >= page_items(p)) sl = 0;   /* [unified] la lista de VI-Patch se relee en cada pedido */
     if (req[0] == 'P') {
       const char *k = strstr(req, "k="); char kc = k ? k[2] : 0;
       uint32_t bt = kc == 'r' ? BT_RIGHT : kc == 'l' ? BT_LEFT : kc == 'x' ? BT_CROSS : 0;
-      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && (sl == AF_BACK || sl == AF_COLORS)) || (p == 3 && sl == AC_BACK) || (p == 1 && sl == AV_REPORT);   /* paginas: na propria pagina */
+      int skip = (!p && (sl == IT_ADV || sl == IT_CLOSE)) || (p == 1 && (sl == AV_BACK || sl == AV_FILTER)) || (p == 2 && (sl == AF_BACK || sl == AF_COLORS)) || (p == 3 && sl == AC_BACK) || (p == 1 && sl == AV_REPORT) || (p == 4 && sl == g_vp_n + 1);   /* paginas: na propria pagina */
       if (bt && !skip) { int gp = g_page, gs = g_sel; menu_change(p, sl, bt); g_page = gp; g_sel = gs;
         if (!p && sl == IT_GEN && !g_menu_open && lossless_ready()) snprintf(g_msg, sizeof g_msg, "  Switching generator...");
         web_after(); }

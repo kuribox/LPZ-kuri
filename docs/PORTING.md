@@ -39,20 +39,20 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 ### 2.1 Archivos de LPZ que modifique (hacer merge manual si hay conflicto)
 | Archivo | Que contiene mio |
 |---|---|
-| `source/auto/main.c` | launcher: espera del juego, relevo en caliente, interruptor general, Reload, sin aviso de versiones (3.8, 3.9, 3.10) |
-| `source/boot3/main.c` | cueva `.eh_frame`, VI-Patch manda, desbloqueo, resolucion Off, graficos bajos, sin clima/vignette, `find_game` (3.1, 3.5, 3.9, 3.12) |
+| `source/auto/main.c` | launcher: espera del juego, relevo en caliente, interruptor general, Reload, sin aviso de versiones (3.8, 3.9, 3.11) |
+| `source/boot3/main.c` | cueva `.eh_frame`, VI-Patch manda, desbloqueo, resolucion Off, graficos bajos, sin clima/vignette, `find_game` (3.1, 3.5, 3.9) |
 | `source/boot3/cave.h`, `mkcave3.py` | rutina del 3er buffer reubicable (`CAVE_REG2`, `CAVE_JMP_REL_OFF`, sin `CAVE_ADDR`/`CAVE_CALL`) (3.1) |
 | `source/mihawk/blob.c`, `blob.ld`, `build.sh` | blob PIE base 0 (`-fPIE`), control 60 Hz + unlock (3.1, 3.4) |
 | `source/mihawk/state.h` | estado en `0xDC86000`, campos `unlock60`, `u60_*` al final (3.1, 3.4) |
 | `source/mihawk/main.c` | injector: cueva, VI-Patch, unlock, filtro, contador, suspensiones, log (3.1 a 3.7) |
 | `source/mihawk/lsfg_build.h` | filtro (`fx_emit`), contador movido (`g_ovmove`) (3.6, 3.7) |
-| `source/mihawk/menu_logic.h` | opciones, presets, filtro, graficos, pestanas L1/R1 (3.2, 3.3, 3.5, 3.6) |
+| `source/mihawk/menu_logic.h` | opciones, presets, filtro, graficos, pestanas L1/R1, pestana VI-Patch (3.2, 3.3, 3.5, 3.6, 3.10) |
 | `source/mihawk/menu_draw.h` | tema naranja, pestanas, toggles (3.3) |
 | `source/mihawk/web_menu.h`, `web_page.html` | servidor web de hasta 5 conexiones y pagina propia (3.3) |
 | `payloads.json`, `README.md` | nombre/URL del release |
 
 ### 2.2 Archivos nuevos (no existen en LPZ)
-`source/shared/{ehcave,unlock,vi_guard,vi_guard_gen,payload_off}.h`, `source/fx/fx.comp`, `source/mihawk/{overlay2.comp,overlay2_k.h,fx_k.h,web_page.html,web_html.h}`, `tools/*` (checks, builds, `fx/`), `docs/*`, `UPSTREAM.md`, `.gitattributes`.
+`source/shared/{ehcave,unlock,vi_guard,vi_guard_gen,payload_off,vipatch_cfg}.h`, `source/fx/fx.comp`, `source/mihawk/{overlay2.comp,overlay2_k.h,fx_k.h,web_page.html,web_html.h}`, `tools/*` (checks, builds, `fx/`), `docs/*`, `UPSTREAM.md`, `.gitattributes`.
 
 ### 2.3 Archivos generados (regenerar, no editar)
 | Archivo | Como se regenera |
@@ -113,7 +113,13 @@ VI-Patch no se incluye. Se usa de tres formas, cada una con su paso:
 ### 3.9 Deteccion del juego al cerrarlo y reabrirlo
 - `auto/main.c` y `boot3/main.c` `find_game()`: `sz += 16*1024` en el `sysctl` y se ignoran procesos zombi (`ki_stat == 5`) o saliendo (`ki_flag & 0x2000`). El launcher vuelve a vigilar 2 s despues de cerrarse el juego (antes 10 s) y el bucle de espera cierra con `idle(1)`. `game_leaving()` de LPZ se conserva.
 
-### 3.10 Nombre, version, sin avisos de LPZ
+### 3.10 Pestana VI-Patch (editar su vipatch.txt y recargarlo)
+- **Que**: quinta pestana, solo si existe `/data/vi-patch/vipatch.txt`. Lista las opciones del propio archivo (nombre=0/1) como interruptores, reescribe solo la linea cambiada (comentarios y orden intactos, via archivo temporal + `rename`) y tiene la fila *VI-Patch: reload payload*.
+- **Recargar**: busca `vi-patch.elf` (`VP_ELF_PATHS` o `vipatch_elf=` en config.txt; si no esta, no toca nada), mata el proceso de VI-Patch (`ki_comm`/`ki_tdname` empiezan por `vi-patch`; VI-Patch se nombra asi con `thr_set_name`), espera a que se libere su puerto UDP 47991 y manda el ELF a `127.0.0.1:9021` (el mismo cargador que usa VI-Patch para su radio); luego espera a que vuelva a ocupar el puerto.
+- **Donde**: `source/shared/vipatch_cfg.h` (todo lo de VI-Patch: `vp_load`, `vp_save`, `vp_running`, `vp_reload`), `menu_logic.h` (`npages()`, `page_items()`, `vp_win()` ventana de 11 opciones, `vp_change`, pagina 4 en `ui_build`/`menu_view`/`menu_change`/`menu_tab`), `menu_draw.h` (`MD_TABS[5]`, `np`, anchos de pestana segun el texto, `md_view.r[40]`), `web_menu.h` (`np`, `page_items`, `vp_refresh` en cada pedido) y `web_page.html` (`TABS`, `j.np`).
+- **Rehacer**: si VI-Patch cambia el nombre de su archivo/ruta, `VP_CFG`; si cambia su puerto de cierre o el nombre del proceso, `VP_LOCK_PORT`/`vp_find_pid`. Al cambiar el numero de pestanas, mantener `npages()` como unica fuente. La web muestra todas las opciones; el menu del juego una ventana de 11.
+
+### 3.11 Nombre, version, sin avisos de LPZ
 - Nombre *Kuri - LPZ*, version `v1.0` (avisos, cabecera web, cabecera del menu), sin comprobacion de versiones (el comentario esta en `auto/main.c` ~linea 104), sin "Report a problem". Al portar, mantener el nombre en los textos nuevos de LPZ.
 
 ## 4. Chequeos y su significado

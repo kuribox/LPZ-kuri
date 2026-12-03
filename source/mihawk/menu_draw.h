@@ -21,7 +21,7 @@ struct md_row {
   const char *label, *value;      /* HEADER: label = subtitulo, value = versao. PRESET: label = nome, bar_n/bar_k = pontos.
                                    * FOOTER: label = "Close"/"Back", value = texto a direita. GAP: bar_n = altura */
 };
-struct md_view { int n; int page; struct md_row r[24]; };   /* [unified] page: pestana activa (0 Main, 1 Settings, 2 Filter, 3 Color) */
+struct md_view { int n; int page; int np; struct md_row r[40]; };   /* np: numero de pestanas (5 con VI-Patch instalado) */   /* [unified] page: pestana activa (0 Main, 1 Settings, 2 Filter, 3 Color) */
 
 /* ---------- pixels (pre-multiplicado, empacotado R | G<<8 | B<<16 | A<<24) ---------- */
 static uint32_t *g_md_buf; static int g_md_w, g_md_h;
@@ -141,7 +141,7 @@ static int md_row_h(const struct md_row *r) {
     case MD_HELP: return 54; case MD_FOOTER: return 104; case MD_GAP: return r->bar_n; default: return g_md_rh;
   }
 }
-static const char *const MD_TABS[4] = {"Main", "Settings", "Filter", "Color"};
+static const char *const MD_TABS[5] = {"Main", "Settings", "Filter", "Color", "VI-Patch"};
 /* desenha a vista inteira; devolve a altura usada da imagem (painel + margens) */
 static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
   g_md_buf = buf; g_md_w = w; g_md_h = h;
@@ -190,11 +190,12 @@ static int md_render(uint32_t *buf, int w, int h, const struct md_view *v) {
         md_text(&F_VER, xr - vw / 2, y + 44, r->value, 2, C_ACC, 1);
       }
       /* pestanas */
-      int ty = y + 110, th = 76, tw = (xr - x) / 4;
+      int np = v->np > 4 ? 5 : 4; int ty = y + 110, th = 76, tw = (xr - x) / np;
       md_rrect(x, ty, xr, ty + th, 39, C_CHIP, 1);
       md_text(&F_KEYS, x - 34, md_base(&F_KEYS, ty + th / 2), "L1", 2, C_FAINT, 1); md_text(&F_KEYS, xr + 34, md_base(&F_KEYS, ty + th / 2), "R1", 2, C_FAINT, 1);
-      for (int t = 0; t < 4; t++) {
-        int tx0 = x + t * tw, act = t == v->page;
+      int tws[5], tsum = 0; for (int t = 0; t < np; t++) { tws[t] = md_text_w(&F_LABEL, MD_TABS[t]) + 64; tsum += tws[t]; }   /* [unified] ancho segun el texto: "VI-Patch" no cabe en 1/5 */
+      for (int t = 0, ax = x; t < np; t++) {
+        tws[t] += (xr - x - tsum) / np; tw = tws[t]; int tx0 = ax, act = t == v->page; ax += tw;
         if (act) md_rrect(tx0 + 5, ty + 5, tx0 + tw - 5, ty + th - 5, 34, C_ACC, 1);
         md_text(&F_LABEL, tx0 + tw / 2, md_base(&F_LABEL, ty + th / 2), MD_TABS[t], 2, act ? 0.105f : 0.62f, act ? 0.060f : 0.57f, act ? 0.020f : 0.52f, 1);
       }

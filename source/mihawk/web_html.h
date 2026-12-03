@@ -26,7 +26,7 @@ static const char WEB_HTML[] =
 ".dots{text-align:center;margin:4px 0 8px}.dots i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#5e5047;margin:0 3px}.dots i.a{background:var(--o);width:9px;height:9px}\n"
 ".ds{color:var(--d);font-size:12px;margin:2px 4px}.hp{color:var(--d);font-size:12px;margin:2px 4px;min-height:15px}.hp.w{color:var(--w)}.nt{color:#6f6154;font-size:11px;text-align:center;margin-top:14px}\n"
 "</style></head><body><div id=bar></div><div class=app><div class=top><div class=br><div class=lg>K</div><div class=nm><b>Kuri</b> LPZ</div><span class=vr id=ver></span><div class='st wait' id=st><i></i><span id=stt>Connecting</span></div></div><div class=tabs id=tabs></div></div><div id=m></div></div><script>\n"
-"var P=0,S=0,inf=0,fails=0,RL=-1,TABS=['Main','Settings','Filter','Color'];\n"
+"var P=0,S=0,inf=0,fails=0,RL=-1,TABS=['Main','Settings','Filter','Color','VI-Patch'];\n"
 "function el(i){return document.getElementById(i)}\n"
 "function q(u,o){var c=new AbortController(),t=setTimeout(function(){c.abort()},5000);o=o||{};o.signal=c.signal;return fetch(u,o).then(function(r){clearTimeout(t);return r.json()},function(e){clearTimeout(t);throw e})}\n"
 "function busy(){el('bar').className=inf>0?'on':''}\n"
@@ -50,7 +50,7 @@ static const char WEB_HTML[] =
 "else if(r.k==8){cl();if(r.l)h+=\"<div class='hp\"+(r.w?' w':'')+\"'>\"+e(r.l)+'</div>'}}\n"
 "cl();\n"
 "if(j.err)h=\"<div class=err>\"+e(j.err)+\"<button class='btn w' onclick='act(RL,\\\"x\\\")'>Reload</button></div>\"+h;\n"
-"for(var t=0;t<4;t++)tb+=\"<a class='\"+(t==j.page?'a':'')+\"' onclick='go(\"+t+\",0)'>\"+TABS[t]+'</a>';\n"
+"for(var t=0;t<(j.np||4);t++)tb+=\"<a class='\"+(t==j.page?'a':'')+\"' onclick='go(\"+t+\",0)'>\"+TABS[t]+'</a>';\n"
 "el('tabs').innerHTML=tb;\n"
 "el('m').innerHTML=h+'<div class=nt>'+(j.game?'Changes apply in the game right away. Saved automatically.':'Game closed: changes apply when it starts. Saved automatically.')+'</div>'}\n"
 "load();setInterval(load,1500)</script></body></html>\n";
