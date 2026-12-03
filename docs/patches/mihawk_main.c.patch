@@ -1,0 +1,498 @@
+diff --git a/source/mihawk/main.c b/source/mihawk/main.c
+index 4a2324e..b2bc07c 100644
+--- a/source/mihawk/main.c
++++ b/source/mihawk/main.c
+@@ -18,11 +18,16 @@
+ #include <time.h>
+ #include <ps5/kernel.h>
+ #include "state.h"
++#include "../shared/vi_guard.h"   /* [unified] coexistencia con VI-Patch */
++#include "../shared/ehcave.h"    /* [unified] el codigo vive en el final del .eh_frame del juego */
++static uint64_t g_blob_addr;       /* VA de la blob (se calcula al inyectar) */
++#define MH_BLOB_ADDR g_blob_addr
+ #include "pipe.h"
+ #include "blob_bin.h"
+ #include "blob_off.h"
+ #include "font_bin.h"
+ #include "overlay_k.h"   /* (0019) contador de FPS novo */
++#include "overlay2_k.h"  /* [unified] contador discreto con temperaturas (overlay2.comp); si no cabe, se usa el de LPZ */
+ #include "guard_k.h"     /* (0021) Guard com o HUD que muda a 60 FPS */
+ #ifndef MODE
+ #define MODE 1
+@@ -39,11 +44,11 @@ typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[
+ int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
+ int sceNotificationSend(int userId, bool isLogged, const char *payload);
+ #ifndef LPZ_VERSION
+-#define LPZ_VERSION "v1.2.1"
++#define LPZ_VERSION "v1.0"
+ #endif
+ static void notify(const char *msg) {
+   char buf[512];
+-  char mv[300]; if (!strncmp(msg, "LPZ Framegen", 12)) { snprintf(mv, sizeof mv, "LPZ Framegen " LPZ_VERSION "%s", msg + 12); msg = mv; }   /* versao em toda notificacao */
++  char mv[300]; if (!strncmp(msg, "Kuri - LPZ", 10)) { snprintf(mv, sizeof mv, "Kuri - LPZ " LPZ_VERSION "%s", msg + 10); msg = mv; }   /* versao em toda notificacao */
+   snprintf(buf, sizeof buf, "{\"rawData\":{\"viewTemplateType\":\"InteractiveToastTemplateB\",\"channelType\":\"Downloads\",\"useCaseId\":\"IDC\",\"toastOverwriteType\":\"No\",\"isImmediate\":true,\"priority\":100,\"viewData\":{\"message\":{\"body\":\"%s\"}},\"platformViews\":{}},\"createdDateTime\":\"2026-01-01T00:00:00.000Z\",\"expirationDuration\":0,\"queueType\":\"NotificationQueue\",\"viewTemplateType\":\"InteractiveToastTemplateB\",\"localNotificationId\":\"lpzfg\"}", msg);
+   sceNotificationSend(0xFE, true, buf);
+ }
+@@ -94,8 +99,9 @@ static int lpz_copyout(pid_t pid, intptr_t a, void *b, size_t n) {
+ }
+ #define kernel_proc_copyin lpz_copyin
+ #define kernel_proc_copyout lpz_copyout
+-#include "menu_logic.h"
+ #define WEB_IN_GAME 1
++#include "menu_logic.h"
++#include "../shared/payload_off.h"   /* [unified] replace_pending(): relevo de un launcher nuevo */
+ #include "web_menu.h"   /* (v1.2.1) o menu no navegador: http://<IP do PS5>:7979, muda na hora */
+ static pid_t g_web_pid;
+ static void web_before(void) {}
+@@ -122,7 +128,7 @@ static const char *report_topic(void) {
+ static const char *report_topic(void) { return ""; }
+ #endif
+ #ifndef LPZ_VERSION
+-#define LPZ_VERSION "v1.2.1"
++#define LPZ_VERSION "v1.0"
+ #endif
+ /* ID do jogador: 6 letras/numeros sorteados uma vez e guardados em /data/lpz/id.txt (sem relacao com conta ou console).
+  * A pessoa ve no menu e passa para o desenvolvedor; o report leva o mesmo ID no titulo. */
+@@ -197,6 +203,10 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
+   kernel_mprotect(pid, pg, n, old);
+   return rc;
+ }
++#include "../shared/unlock.h"   /* [unified] desbloqueo de FPS + 120 Hz (portado de gk-lpz); VI-Patch manda por dominio */
++static unsigned g_ovk_len;
++int sceKernelGetCpuTemperature(int *); int sceKernelGetSocSensorTemperature(int, int *);
++static int g_unlock_mode, g_ul_cap60, g_ul_hdmi_ours, g_ul_div_done, g_u60;
+ 
+ /* ---------------------------------------------------------------- descritores GFX10 */
+ static uint64_t g_va, g_game[2], g_gen;
+@@ -404,6 +414,8 @@ static void ov_update(pid_t pid, struct mh_state *s) {
+   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+   uint64_t now = (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
+   uint32_t on = (uint32_t)g_set.fps | (g_set.fps && g_hdr ? 2u : 0u);   /* (0019) bit 1: HDR, cores mais baixas */
++  if (g_set.fps) { int tc = 0, ts = 0; if (sceKernelGetCpuTemperature(&tc)) tc = 0; if (sceKernelGetSocSensorTemperature(0, &ts)) ts = 0;   /* [unified] bits 8..15 CPU, 16..23 SoC (C; 0 = no disponible) */
++    on |= ((uint32_t)(tc < 0 ? 0 : tc > 255 ? 255 : tc) << 8) | ((uint32_t)(ts < 0 ? 0 : ts > 255 ? 255 : ts) << 16); }
+   if (g_lt && now > g_lt) {
+     double dt = (now - g_lt) / 1e6;
+     /* mesma ordem da struct: ov_on, ov_real10, ov_tela10 */
+@@ -535,7 +547,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
+   if (g_lp->need_ext && !g_ext_addr[0] && !ext_scan(pid, f)) { fprintf(f, "vetores do jogo: texturas nao achadas\n"); return 0; }
+   if (g_lp->need_ext && !ext_ready()) {                 /* tela de carregamento: as texturas ainda sao provisorias */
+     g_vg_hold = 1; fprintf(f, "vetores do jogo: esperando o jogo carregar (vetores %u, profundidade %u referencias)\n", g_ext_cnt[0], g_ext_cnt[1]);
+-    notify("LPZ Framegen: waiting for the game to load");
++    notify("Kuri - LPZ: waiting for the game to load");
+   } else if (g_lp->need_ext && !g_vg_started) {
+     /* (0034) texturas ja prontas na primeira montagem: o jogo pulou a intro (VI-Patch "Skip intro logos") e ainda esta
+      * carregando. Ligar a geracao ja no 1o quadro travava a GPU no 2o quadro gerado; segura uns segundos como no caminho
+@@ -547,27 +559,31 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
+     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
+     return 0; }
+   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
+-  static uint32_t ovk[sizeof OVK_CODE / 4];
+-  g_ovk = -1;
++  static uint32_t ovk[sizeof OV2_CODE / 4 > sizeof OVK_CODE / 4 ? sizeof OV2_CODE / 4 : sizeof OVK_CODE / 4];
++  const uint32_t *ovc = OV2_CODE; unsigned ovlen = sizeof OV2_CODE; const uint16_t *ovhi = OV2_HI; unsigned ovhin = sizeof OV2_HI / 2; g_ovk_r1 = OV2_R1; g_ovk_r2 = OV2_R2;
++  g_ovk = -1; g_ovmove = 0;
+   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_ov(&g_lp->passes[i])) { g_ovk = g_lp->passes[i].k; break; }
+   if (g_ovk >= 0) {
+     uint64_t a = (g_lp->off_ui + 4096 + FONT_LEN + 255) & ~255ULL, lim = g_lp->off_images;
+     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;                   /* MihawkGen: as listas duplas ficam ali */
+-    if (a + sizeof OVK_CODE > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
+-    if (a + sizeof OVK_CODE <= lim) {
+-      memcpy(ovk, OVK_CODE, sizeof ovk);
+-      for (unsigned j = 0; j < sizeof OVK_HI / 2; j++) ovk[OVK_HI[j]] = (ovk[OVK_HI[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
+-      g_ovk_off = a;
++    /* [unified] el contador nuevo es ~2 KB mayor: solo se usa si ademas caben el Guard y el filtro de imagen a continuacion; si no, el de LPZ */
++    unsigned rest = sizeof GDK_CODE + 256 + (fx_want_mode() ? sizeof FX0_CODE + sizeof FX1_CODE + sizeof FX2_CODE + 4 * 256 + 512 : 0);
++    if (a + ovlen + 256 + rest > lim) { ovc = OVK_CODE; ovlen = sizeof OVK_CODE; ovhi = OVK_HI; ovhin = sizeof OVK_HI / 2; g_ovk_r1 = OVK_R1; g_ovk_r2 = OVK_R2; }
++    if (a + ovlen > lim) { a = ((uint64_t)g_lp->code_len + 255) & ~255ULL; lim = g_lp->off_tables; }
++    if (a + ovlen <= lim) {
++      memcpy(ovk, ovc, ovlen);
++      for (unsigned j = 0; j < ovhin; j++) ovk[ovhi[j]] = (ovk[ovhi[j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu);
++      g_ovk_off = a; g_ovk_len = ovlen; g_ovmove = ovc == OV2_CODE;
+     } else g_ovk = -1;
+   }
+-  fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? "novo" : "o do pacote (sem espaco para o novo)");
++  fprintf(f, "contador de FPS: %s\n", g_ovk >= 0 ? (ovc == OV2_CODE ? "discreto (con temperaturas)" : "novo de LPZ (el discreto no cabe junto al Guard y al filtro)") : "o do pacote (sem espaco para o novo)");
+   /* (0021) Guard novo: logo depois do contador, no mesmo espaco livre; so se o passe e o kernel batem com o Guard v1.2.1 */
+   static uint32_t gdk[sizeof GDK_CODE / 4];
+   g_gdk = -1;
+   for (uint32_t i = 0; i < g_lp->npasses; i++) if (lp_is_guard(&g_lp->passes[i])) { g_gdk = g_lp->passes[i].k; break; }
+   if (g_gdk >= 0 && (g_lp->kernels[g_gdk].npush != 2 || g_lp->kernels[g_gdk].scratch || ((g_lp->kernels[g_gdk].rsrc2 >> 1) & 31) != ((GDK_R2 >> 1) & 31))) g_gdk = -1;
+   if (g_gdk >= 0 && g_ovk >= 0) {
+-    uint64_t a = (g_ovk_off + sizeof OVK_CODE + 255) & ~255ULL, lim = g_lp->off_images;
++    uint64_t a = (g_ovk_off + g_ovk_len + 255) & ~255ULL, lim = g_lp->off_images;
+     if (s->pipe_kind == 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
+     if (g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;                       /* o contador foi para a sobra do codigo */
+     if (a + sizeof GDK_CODE <= lim) {
+@@ -577,6 +593,24 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
+     } else g_gdk = -1;
+   } else g_gdk = -1;
+   fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS)" : "o do pacote");
++  /* [unified] filtro de imagen (source/fx): codigo de los 3 kernels psbc + 2 tablas, a continuacion del Guard, en el mismo espacio libre */
++  g_fxm = 0;
++  { int want = fx_want_mode(); g_fx_mount_want = want;
++    if (want && g_hdr) fprintf(f, "filtro de imagen: no con HDR (solo SDR)\n");
++    else if (want) {
++      uint64_t a = g_gdk >= 0 ? g_gdk_off + sizeof GDK_CODE : g_ovk >= 0 ? g_ovk_off + g_ovk_len : g_lp->off_ui + 4096 + FONT_LEN;
++      a = (a + 255) & ~255ULL;
++      uint64_t lim = g_lp->off_images; if (s->pipe_kind >= 9 && lim > MH_OFF_DBL) lim = MH_OFF_DBL;
++      if (g_ovk >= 0 && g_ovk_off < g_lp->off_tables) lim = g_lp->off_tables;
++      const uint32_t *cs[3] = {FX0_CODE, FX1_CODE, FX2_CODE}; const unsigned cn[3] = {sizeof FX0_CODE, sizeof FX1_CODE, sizeof FX2_CODE};
++      const uint32_t r1[3] = {FX0_R1, FX1_R1, FX2_R1}, r2[3] = {FX0_R2, FX1_R2, FX2_R2};
++      uint64_t pos = a + 256; int first = want == 2 ? 0 : 2, last = 2, okfx = 1;
++      for (int i = first; i <= last; i++) { g_fxk[i] = (struct lp_kernel){(uint32_t)pos, r1[i], r2[i], 8, 8, 1, 0, 0, 1}; pos = (pos + cn[i] + 255) & ~255ULL; }
++      if (pos > lim) okfx = 0;
++      if (okfx) { g_fx_tbl = a; g_fxm = want; { FILE *mk = fopen("/data/lpz/fx_em_teste", "w"); if (mk) fclose(mk); }   /* marcador: si cae antes de los 15 s, la proxima vez arranca sin filtro */
++         fprintf(f, "filtro de imagen: modo %d, tablas em %#lx, codigo ate %#lx (limite %#lx)\n", want, (unsigned long)a, (unsigned long)pos, (unsigned long)lim); }
++      else fprintf(f, "filtro de imagen: sem espaco livre (%#lx > %#lx)\n", (unsigned long)pos, (unsigned long)lim);
++    } }
+   uint64_t tbl_bytes = 2ULL * LP_NVAR * g_lp->npasses * (uint64_t)g_lp->table_sz;
+   uint8_t *code = malloc(g_lp->code_len), *tables = calloc(1, tbl_bytes), *streams = calloc(1, 8 * MH_STREAM_SLOT);
+   if (!code || !tables || !streams) { free(code); free(tables); free(streams); return 0; }
+@@ -587,6 +621,13 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
+     lp_build_table((uint32_t *)(tables + ((uint64_t)(k * LP_NVAR + h) * g_lp->npasses + p) * (uint64_t)g_lp->table_sz), &g_lp->passes[p], k);
+   memset(s->slot_words, 0, sizeof s->slot_words); memset(s->slot_ov, 0, sizeof s->slot_ov); memset(s->slot_rc, 0, sizeof s->slot_rc);
+   memset(s->slot_cap, 0, sizeof s->slot_cap);
++  static uint8_t fxt[2][64]; static uint32_t fxc[3][1024];   /* [unified] tablas y codigo del filtro (con la parte alta de la direccion puesta) */
++  if (g_fxm) {
++    for (int k = 0; k < 2; k++) { memset(fxt[k], 0, 64); lp_build_table((uint32_t *)fxt[k], &FXP[g_fxm == 2 ? 0 : 2], k); }
++    const uint32_t *cs[3] = {FX0_CODE, FX1_CODE, FX2_CODE}; const unsigned cn[3] = {sizeof FX0_CODE, sizeof FX1_CODE, sizeof FX2_CODE};
++    const uint16_t *hp[3] = {FX0_HI, FX1_HI, FX2_HI}; const unsigned hn[3] = {sizeof FX0_HI / 2, sizeof FX1_HI / 2, sizeof FX2_HI / 2};
++    for (int i = 0; i < 3; i++) { memcpy(fxc[i], cs[i], cn[i]); for (unsigned j = 0; j < hn[i]; j++) fxc[i][hp[i][j]] = (fxc[i][hp[i][j]] & 0xffff0000u) | ((uint32_t)(g_va >> 32) & 0xffffu); }
++  }
+   for (int k = 0; k < 2; k++) {
+     uint32_t ovn;
+     for (int h = 0; h < LP_NVAR; h++) {
+@@ -602,9 +643,12 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
+   static uint8_t zero[0x10000];
+   int ok = !big &&
+            upload(pid, g_va, code, g_lp->code_len, f, "codigo") == 0 &&
+-           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, sizeof ovk, f, "contador") == 0) &&
++           (g_ovk < 0 || upload(pid, g_va + g_ovk_off, ovk, g_ovk_len, f, "contador") == 0) &&
+            (g_gdk < 0 || upload(pid, g_va + g_gdk_off, gdk, sizeof gdk, f, "guard") == 0) &&
+            upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0 &&
++           (!g_fxm || (upload(pid, g_va + g_fx_tbl, fxt, sizeof fxt, f, "filtro tabelas") == 0 &&
++                       (g_fxm == 1 || (upload(pid, g_va + g_fxk[0].off, fxc[0], sizeof FX0_CODE, f, "filtro 0") == 0 && upload(pid, g_va + g_fxk[1].off, fxc[1], sizeof FX1_CODE, f, "filtro 1") == 0)) &&
++                       upload(pid, g_va + g_fxk[2].off, fxc[2], sizeof FX2_CODE, f, "filtro 2") == 0)) &&
+            upload(pid, g_va + g_lp->off_mark, zero, 0x1000, f, "marcas") == 0 &&
+            upload(pid, g_va + g_lp->off_const, g_lp->consts, g_lp->consts_len, f, "constantes") == 0 &&
+            upload(pid, g_va + g_lp->off_stream, streams, 8 * MH_STREAM_SLOT, f, "listas") == 0 &&
+@@ -665,7 +709,8 @@ static void guard_set(uint32_t kind) {
+   FILE *gm = fopen(MODE_GUARD, "w"); if (gm) { fprintf(gm, "%u\n", kind); fclose(gm); }
+   g_guard_on = 0; g_guard_t = -1;                        /* o laco principal arma a contagem */
+ }
+-static uint32_t want_kind(void) { if (!g_has_lsfg) return g_set.modo == 7 ? 9u : 0u;
++static uint32_t want_kind(void) { if (RES_VAL[g_res_boot] == 0) return 0u;   /* [unified] resolucion Off: el Guard esta dimensionado para <= 60 %, va el MihawkGen sin Guard */
++  if (!g_has_lsfg) return g_set.modo == 7 ? 9u : 0u;
+   return g_set.modo == 7 ? 9u : g_set.modo == 6 ? 8u : g_set.modo == 5 ? 7u : g_set.modo == 4 ? 5u : g_set.modo == 3 ? 6u : g_set.modo == 2 ? 4u : g_set.modo == 1 ? 1u + (uint32_t)g_set.fluxo : 0u; }
+ static uint64_t kind_size(uint32_t kind) { return kind ? LP_PIPES[kind - 1]->total : MP_OFF_TOTAL; }
+ /* espaco que sobra na lista do jogo a cada quadro (os quadros pulados acontecem quando falta) */
+@@ -796,6 +841,8 @@ static int lsfg_rebuild(pid_t pid, FILE *f, struct mh_state *s) {
+   for (int k = 0; k < 2; k++) for (int h = 0; h < LP_NVAR; h++) for (uint32_t p = 0; p < g_lp->npasses; p++)
+     lp_build_table((uint32_t *)(tables + ((uint64_t)(k * LP_NVAR + h) * g_lp->npasses + p) * (uint64_t)g_lp->table_sz), &g_lp->passes[p], k);
+   int ok = upload(pid, g_va + g_lp->off_tables, tables, tbl_bytes, f, "tabelas") == 0;
++  if (ok && g_fxm) { static uint8_t fxt2[2][64]; for (int k = 0; k < 2; k++) { memset(fxt2[k], 0, 64); lp_build_table((uint32_t *)fxt2[k], &FXP[g_fxm == 2 ? 0 : 2], k); }   /* [unified] */
++    ok = upload(pid, g_va + g_fx_tbl, fxt2, sizeof fxt2, f, "filtro tabelas") == 0; }
+   if (ok && g_lp->need_ext) {                            /* o tamanho da textura do jogo vai nas listas (push) */
+     for (int k = 0; k < 2; k++) {
+       uint32_t ovn;
+@@ -814,11 +861,11 @@ static int lsfg_rebuild(pid_t pid, FILE *f, struct mh_state *s) {
+ static int g_cap_n;
+ static int cap_once(pid_t pid, FILE *f, struct mh_state *s, const char *pre, int quiet) {
+   if (s->pipe_kind < 1 || s->pipe_kind > LP_NPIPES || !LP_PIPES[s->pipe_kind - 1]->cap_img[0]) {
+-    fprintf(f, "captura: so nos modos com captura\n"); notify("LPZ Framegen: capture needs a Guard mode"); return 0;
++    fprintf(f, "captura: so nos modos com captura\n"); notify("Kuri - LPZ: capture needs a Guard mode"); return 0;
+   }
+   const struct lp_pipe *lp = LP_PIPES[s->pipe_kind - 1];
+   if (!g_ext_addr[0] && !g_ext_addr[1]) {
+-    notify("LPZ Framegen: looking for game motion vectors...");
++    notify("Kuri - LPZ: looking for game motion vectors...");
+     if (ext_scan(pid, f)) lsfg_rebuild(pid, f, s);
+   }
+   uint32_t before = s->cap_done, one = 1, now = before;
+@@ -847,12 +894,12 @@ static int cap_once(pid_t pid, FILE *f, struct mh_state *s, const char *pre, int
+ }
+ static void capture(pid_t pid, FILE *f, struct mh_state *s) {
+   char pre[64]; snprintf(pre, sizeof pre, "/data/lpz/cap%d_", ++g_cap_n);
+-  if (cap_once(pid, f, s, pre, 0)) notify("LPZ Framegen: frames captured");
++  if (cap_once(pid, f, s, pre, 0)) notify("Kuri - LPZ: frames captured");
+ }
+ /* gravacao (diagnostico): 60 capturas, uma por segundo, em /data/lpz/rec/NN_*.rgba */
+ static void record(pid_t pid, FILE *f, struct mh_state *s) {
+   mkdir("/data/lpz/rec", 0777);
+-  notify("LPZ Framegen: recording 60 s");
++  notify("Kuri - LPZ: recording 60 s");
+   fprintf(f, "gravacao: comeco\n");
+   struct timespec t0, tn; clock_gettime(CLOCK_MONOTONIC, &t0);
+   int ok = 0;
+@@ -862,7 +909,7 @@ static void record(pid_t pid, FILE *f, struct mh_state *s) {
+     for (;;) { clock_gettime(CLOCK_MONOTONIC, &tn); if ((tn.tv_sec - t0.tv_sec) * 1000 + (tn.tv_nsec - t0.tv_nsec) / 1000000 >= (i + 1) * 1000) break; usleep(20000); }
+   }
+   fprintf(f, "gravacao: %d de 60 capturas\n", ok);
+-  notify("LPZ Framegen: recording finished");
++  notify("Kuri - LPZ: recording finished");
+ }
+ /* tempo na GPU da nossa lista (relogio da GPU gravado no comeco, antes da montagem e no fim) */
+ static uint64_t g_ts_last0, g_ts_n, g_ts_sum, g_ts_max, g_ts_cmp_sum, g_ts_per_sum, g_ts_per_n;
+@@ -917,7 +964,8 @@ static void enforce_needs(pid_t pid, FILE *f, uint64_t calls) {
+   uint8_t want[18]; want[0] = 0xb8; memcpy(want + 1, &fv, 4); memcpy(want + 5, RES_TAIL, 13);
+   uint8_t cur[18]; int fix_mb[2] = {0, 0}, fix_res = 0;
+   for (int i = 0; i < 2; i++) if (!kernel_proc_copyout(pid, BASE + MB_RVA[i], cur, 6) && !memcmp(cur, MB_ORIG, 6)) fix_mb[i] = 1;
+-  if (!kernel_proc_copyout(pid, BASE + 0x62eadc0u, cur, 18) && memcmp(cur, want, 18) &&
++  int res_mine = RES_VAL[g_res_boot] != 0 && !vi_on("1080p") && !vi_on("720p");   /* [unified] Off o VI-Patch: la resolucion no es nuestra, no se "restaura" */
++  if (res_mine && !kernel_proc_copyout(pid, BASE + 0x62eadc0u, cur, 18) && memcmp(cur, want, 18) &&
+       (!memcmp(cur, RES_ORIG, 18) || (cur[0] == 0xb8 && !memcmp(cur + 5, RES_TAIL, 13)))) fix_res = 1;
+   if (!fix_mb[0] && !fix_mb[1] && !fix_res) return;
+   if (g_game_paused) return;   /* (0008) jogo suspenso: nao mexe */
+@@ -932,7 +980,7 @@ static void enforce_needs(pid_t pid, FILE *f, uint64_t calls) {
+   if (!fix_mb[0] && !fix_mb[1] && !fix_res) return;
+   g_diag.enforced++;   /* (0011) */
+   fprintf(f, "outro payload mudou o que a frame gen precisa (motion blur %d %d, resolucao %d): restaurado\n", fix_mb[0], fix_mb[1], fix_res);
+-  if (!g_enf_warned) { g_enf_warned = 1; notify("LPZ Framegen: another mod changed the resolution or motion blur. LPZ set them back"); }
++  if (!g_enf_warned) { g_enf_warned = 1; notify("Kuri - LPZ: another mod changed the resolution or motion blur. LPZ set them back"); }
+ }
+ /* troca de modo com o jogo rodando: a rotina no jogo desmonta (libera a memoria), depois aloca o tamanho do outro modo */
+ static int pipe_switch(pid_t pid, FILE *f, struct mh_state *s, uint32_t kind) {
+@@ -959,7 +1007,7 @@ int main(void) {
+   /* (correcao 0002, ideia do thegl0w) outro LPZ ja instalou o gancho neste jogo (um segundo launcher ainda vivo): sai antes
+    * de abrir o log ou mexer no marcador de queda e nas configuracoes, que sao do que esta rodando */
+   { pid_t gp = find_game(); uint8_t hk[5];
+-    if (gp > 0 && !kernel_proc_copyout(gp, HOOK, hk, 5) && memcmp(hk, ORIG, 5)) { notify("LPZ Framegen: already running - restart the console fully to load another version"); return 1; } }
++    if (gp > 0 && !kernel_proc_copyout(gp, HOOK, hk, 5) && memcmp(hk, ORIG, 5)) { notify("Kuri - LPZ: already running - restart the console fully to load another version"); return 1; } }
+   /* (0010) o log da sessao anterior fica em mihawk_prev.txt: depois de um kernel panic o console reinicia, o LPZ carrega
+    * de novo e antes apagava justamente o log do crash. O fim dele diz se a sessao terminou normal */
+   int prev_end = -1;   /* -1 sem log anterior, 0 terminou no meio, 1 terminou normal */
+@@ -976,6 +1024,8 @@ int main(void) {
+   { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why); }   /* Lossless do proprio jogador */
+ #endif
+   settings_load(); player_id_load();
++  if (g_payload_off) { notify("Kuri - LPZ: payload is OFF (master switch in the web page). Nothing was started"); return 0; }   /* [unified] */
++  if (!access("/data/lpz/fx_em_teste", F_OK)) { remove("/data/lpz/fx_em_teste"); if (g_fx.on) { g_fx.on = 0; g_fb_fx = 1; susp_save(); notify("Kuri - LPZ: ERROR - the image filter did not finish mounting last time. Suspended (settings kept). Use Reload on the web page"); } }   /* [unified] */
+   if (!access(MODE_GUARD, F_OK)) {                     /* a ultima montagem de modo nao chegou aos 15 s: caiu */
+     FILE *gm = fopen(MODE_GUARD, "r"); int bad = -1; if (gm) { if (fscanf(gm, "%d", &bad) != 1) bad = -1; fclose(gm); }
+     remove(MODE_GUARD);
+@@ -984,15 +1034,15 @@ int main(void) {
+      * e ficava gravado para sempre (sem a correcao da personagem; visto em varios reports da v1.2). */
+     g_guard_msg = bad;
+     if (bad != 9 && g_set.modo != 7) {
+-      g_set.modo = 7; g_set.fluxo = 0; g_modo_saved = g_set.modo; g_fluxo_saved = 0; settings_save();
+-      notify("LPZ Framegen: Lossless stopped early last time - switched back to MihawkGen");
++      g_set.modo = 7; g_set.fluxo = 0; g_fb_modo = 1; susp_save();   /* solo esta sesion: el archivo de configuracion sigue diciendo Lossless */
++      notify("Kuri - LPZ: ERROR - Lossless stopped early last time. Using MihawkGen for now (settings kept). Use Reload on the web page");
+     }
+   }
+   fprintf(f, "pacote do Lossless (/data/lpz/lossless.pack): %s\n", g_pack_msg);
+   pid_t pid = find_game(); fprintf(f, "lpz framegen mihawk modo=%d pid=%d passes=%d kernels=%d total=%#llx\n", MODE, pid, MP_NPASSES, MP_NKERNELS, MP_OFF_TOTAL);
+-  if (pid < 0) { fclose(f); notify("LPZ Framegen: open the game first"); return 1; }
++  if (pid < 0) { fclose(f); notify("Kuri - LPZ: open the game first"); return 1; }
+   uint8_t cur[5]; kernel_proc_copyout(pid, HOOK, cur, 5);
+-  if (memcmp(cur, ORIG, 5)) { fprintf(f, "gancho ocupado\n"); fclose(f); notify("LPZ Framegen: hook already in use"); return 1; }
++  if (memcmp(cur, ORIG, 5)) { fprintf(f, "gancho ocupado\n"); fclose(f); notify("Kuri - LPZ: hook already in use"); return 1; }
+   struct mh_state s; memset(&s, 0, sizeof s);
+   s.fn_dmsize  = sym(pid, "libkernel.sprx", "sceKernelGetDirectMemorySize");
+   s.fn_alloc   = sym(pid, "libkernel.sprx", "sceKernelAllocateDirectMemory");
+@@ -1025,14 +1075,23 @@ int main(void) {
+    * ARISE, issue #9: "uesphere/LSOPlug" no lugar do estado) */
+   if (gst[0] != 2 || !g_gen) {
+     fprintf(f, "3o buffer ausente: estado=%#x\n", gst[0]); fclose(f);
+-    if (gst[0] == 0) notify("LPZ Framegen: load LPZ before opening the game. Close the game and open it again");
+-    else if (gst[0] > 3) notify("LPZ Framegen: another tool (a mod menu or patch) uses the memory LPZ needs. Frame generation not started");
+-    else notify("LPZ Framegen: the game display was not prepared. Close the game and open it again");
++    if (gst[0] == 0) notify("Kuri - LPZ: load LPZ before opening the game. Close the game and open it again");
++    else if (gst[0] > 3) notify("Kuri - LPZ: another tool (a mod menu or patch) uses the memory LPZ needs. Frame generation not started");
++    else notify("Kuri - LPZ: the game display was not prepared. Close the game and open it again");
+     return 1; }
+   /* (0019) piso de tempo por entrega do jogo: 28 ms em rdtsc (o jogo e 30 FPS = 33 ms; 60 FPS = velocidade 2x) */
+   if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; }
+-  g_min_ticks = s.fn_usleep && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(28.0 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
+-  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "28 ms com a frame gen gerando" : "desligado (/data/lpz/sem_piso)", g_tsc_mhz);
++  { /* [unified] modo desbloqueo: lo que hizo boot3 (limite de FPS propio) o VI-Patch (60/40 FPS) */
++    uint32_t ulf = 0; kernel_proc_copyout(pid, BASE + 0xE7C6F80u + UL_FLAGS_OFF, &ulf, 4);
++    if ((ulf & 0xff000000u) != UL_FLAGS_MAGIC) ulf = 0;
++    g_ul_hdmi_ours = (ulf & UL_F_HDMI_OURS) != 0;
++    g_ul_cap60 = (ulf & UL_F_FPS_OURS) || ul_vi_cap60();
++    g_unlock_mode = (ulf & UL_F_FPS_OURS) || ul_vi_owns_fps();
++    fprintf(f, "unlock: modo=%d (limite propio=%d, VI-Patch 60/40 FPS=%d, HDMI 120 Hz propio=%d)\n", g_unlock_mode, !!(ulf & UL_F_FPS_OURS), ul_vi_owns_fps(), g_ul_hdmi_ours);
++    if (ulf & UL_F_FPS_OURS) {   /* los globales de tiempo del juego se inicializan despues: se ajustan aqui, ya en juego */
++      if (!ul_apply_live(pid, f)) { fclose(f); notify("Kuri - LPZ: live FPS setup failed; see mihawk.txt"); return 1; } } }
++  g_min_ticks = s.fn_usleep && !g_unlock_mode && access("/data/lpz/sem_piso", F_OK) ? (uint64_t)(28.0 * 1000.0 * g_tsc_mhz) : 0;   /* ligado pelo ov_update */
++  fprintf(f, "piso por quadro do jogo: %s (relogio %.1f MHz)\n", g_min_ticks ? "28 ms com a frame gen gerando" : (g_unlock_mode ? "desligado (modo desbloqueo: el juego corre hasta 60 FPS reales)" : "desligado (/data/lpz/sem_piso)"), g_tsc_mhz);
+   /* quadro extra: so com o 4o buffer (boot3 da Private). Conta corrente da tela em unidades de 1 atualizacao (16,67 ms) */
+   s.gen_idx2 = -1;
+   if (gst[9] == 2) {
+@@ -1043,19 +1102,26 @@ int main(void) {
+     fprintf(f, "quadro extra: ligado (relogio %.1f MHz, conta corrente da tela)\n", g_tsc_mhz);
+   }
+   if (!s.fn_dmsize || !s.fn_alloc || !s.fn_map || !s.fn_munmap || !s.fn_release || !s.fn_submit || !s.fn_setflip || !s.fn_mmap || !s.fn_wait || !g_game[0] || !g_game[1]) {
+-    fclose(f); notify("LPZ Framegen: unresolved symbol"); return 1;
++    fclose(f); notify("Kuri - LPZ: unresolved symbol"); return 1;
+   }
++  { const char *vc = vi_hard_conflict();   /* [unified] VI-Patch manda: una opcion suya activada pisa nuestro codigo -> no tocamos nada */
++    if (vc) { fprintf(f, "VI-Patch (\"%s\") activado: choca con el codigo de LPZ; nada inyectado\n", vc); fclose(f);
++      notify("Kuri - LPZ: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return 1; }
++    static uint8_t st0[0xF00]; int stbusy = 0;   /* [unified] la pagina del estado (RVA 0xDC86000) tiene que estar a cero o ser la nuestra */
++    if (kernel_proc_copyout(pid, MH_STATE_ADDR, st0, sizeof st0)) { fprintf(f, "estado ilegible\n"); fclose(f); return 1; }
++    if (*(uint64_t *)st0 != MH_MAGIC) for (size_t i = 0; i < sizeof st0; i++) stbusy |= st0[i];
++    if (stbusy) { fprintf(f, "area del estado (%#llx) en uso por otro patch\n", (unsigned long long)MH_STATE_ADDR); fclose(f);
++      notify("Kuri - LPZ: another game patch uses the memory LPZ needs. Frame generation not started"); return 1; } }
+   /* monta tudo antes de tocar no jogo */
+   if (kernel_proc_copyin(pid, &s, MH_STATE_ADDR, sizeof s)) { fprintf(f, "falha estado\n"); fclose(f); return 1; }
+-  _Static_assert(sizeof BLOB <= MH_BLOB_MAX, "rotina grande demais");
+-  { static uint8_t cur[sizeof BLOB]; int busy = 0;   /* (v1.2.1) area livre (zeros/int3) ou ja com a nossa rotina? senao outro patch esta la */
+-    if (!kernel_proc_copyout(pid, MH_BLOB_ADDR, cur, sizeof cur) && memcmp(cur, BLOB, sizeof BLOB))
+-      for (size_t i = 0; i < sizeof cur; i++) if (cur[i] != 0 && cur[i] != 0xcc) { busy = 1; break; }
+-    if (busy) { fprintf(f, "area da rotina (%#llx) em uso por outro patch\n", (unsigned long long)MH_BLOB_ADDR); fclose(f);
+-      notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return 1; } }
+-  int rc = write_code(pid, MH_BLOB_ADDR, BLOB, sizeof BLOB);
++  _Static_assert(sizeof BLOB <= MH_BLOB_MAX && MH_BLOB_MAX <= EH_BLOB_MAX, "rotina grande demais");
++  { uint64_t ehb = eh_cave_base(pid, f);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
++    if (!ehb || eh_make_exec(pid, ehb, f)) { fprintf(f, "cueva de codigo en .eh_frame no disponible; nada inyectado\n"); fclose(f);
++      notify("Kuri - LPZ: could not prepare the code area. Frame generation not started"); return 1; }
++    g_blob_addr = ehb + EH_BLOB_OFF; }
++  int rc = eh_write(pid, MH_BLOB_ADDR, BLOB, sizeof BLOB);   /* [unified] sin devolver la proteccion: tiene que seguir ejecutable */
+   uint8_t chk[16]; kernel_proc_copyout(pid, MH_BLOB_ADDR, chk, 16);
+-  if (rc || memcmp(chk, BLOB, 16)) { fprintf(f, "falha blob\n"); fclose(f); notify("LPZ Framegen: injection failed"); return 1; }
++  if (rc || memcmp(chk, BLOB, 16)) { fprintf(f, "falha blob\n"); fclose(f); notify("Kuri - LPZ: injection failed"); return 1; }
+   uint64_t magic = MH_MAGIC; kernel_proc_copyin(pid, &magic, MH_STATE_ADDR, 8);
+   int32_t rel = (int32_t)(MH_BLOB_ADDR - (HOOK + 5));
+   uint8_t mine[5] = {0xe8}; memcpy(mine + 1, &rel, 4);
+@@ -1079,8 +1145,8 @@ int main(void) {
+   fprintf(f, "taxa do jogo: sceVideoOutSetFlipRate=%#lx (sistema %#lx) gancho rc=%d\n", rate_orig, s.fn_fliprate, rate_rc); g_diag.rate_rc = rate_rc;
+   if (rate_rc == 0) { uint32_t one = 1; kernel_proc_copyin(pid, &one, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rate_hooked), 4); }   /* (0020) */
+   if (pad_rc != 0) { char ip[32], m[160];   /* (v1.2.1) sem gancho do controle o menu nao abre (visto no 7.00): manda para a pagina */
+-    if (web_ip(ip, sizeof ip)) snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available here. Change settings at http://%s:%d", ip, WEB_PORT);
+-    else snprintf(m, sizeof m, "LPZ Framegen: controller shortcut not available on this console");
++    if (web_ip(ip, sizeof ip)) snprintf(m, sizeof m, "Kuri - LPZ: controller shortcut not available here. Change settings at http://%s:%d", ip, WEB_PORT);
++    else snprintf(m, sizeof m, "Kuri - LPZ: controller shortcut not available on this console");
+     notify(m); }
+ #define RD() kernel_proc_copyout(pid, MH_STATE_ADDR, &s, sizeof s)
+ #define SETI(field, val) do { int32_t _v = (val); kernel_proc_copyin(pid, &_v, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, field), 4); } while (0)
+@@ -1091,10 +1157,10 @@ int main(void) {
+   g_hdr = s.fmt == 24; g_hdr_now = g_hdr;
+   if (g_hdr && access("/data/lpz/hdr_avisado", F_OK)) {   /* (0013) uma vez por console */
+     FILE *ha = fopen("/data/lpz/hdr_avisado", "w"); if (ha) fclose(ha);
+-    notify("LPZ Framegen: HDR mode is experimental and doesn't use the game's motion vectors, so fast motion can look doubled. For the best image, turn HDR off in the PS5 settings"); }
++    notify("Kuri - LPZ: HDR mode is experimental and doesn't use the game's motion vectors, so fast motion can look doubled. For the best image, turn HDR off in the PS5 settings"); }
+      /* HDR: os buffers de tela (os do jogo e o nosso) sao palavras 2:10:10:10, em PQ */
+   if (g_hdr) { fprintf(f, "HDR: buffers de tela de 10 bits (formato 24), descritores como 2_10_10_10; Guard %s\n", g_hdr_guard ? "ligado" : "parado (hdr_guard=0)");
+-    notify("LPZ Framegen: HDR detected - running in experimental HDR mode. Turn HDR off for the best experience"); }
++    notify("Kuri - LPZ: HDR detected - running in experimental HDR mode. Turn HDR off for the best experience"); }
+   if (g_hdr) { apply_live(pid); ui_push(pid); }   /* as chaves do Guard (paradas em HDR) valem antes de montar o pipe */
+   g_stg = s.stg;
+   if (s.stage == 3 && g_stg) {   /* teste da area de passagem: 64 bytes ida e volta */
+@@ -1140,11 +1206,11 @@ int main(void) {
+   } else if (ok && MODE == 2) {
+ #ifdef AUTO
+     if (!g_vg_early) { char hm[160], ip[32]; g_web_pid = pid; web_open();
+-      if (web_ip(ip, sizeof ip)) snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Menu: hold %s%s, or open http://%s:%d", COMBOS[g_set.c_menu].name, (COMBOS[g_set.c_menu].mask & BT_L1) ? " (or L3+R3+Right)" : "", ip, WEB_PORT);
+-      else snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Hold %s to open the menu", COMBOS[g_set.c_menu].name);
++      if (web_ip(ip, sizeof ip)) snprintf(hm, sizeof hm, "Kuri - LPZ: 60 FPS on. Menu: hold %s%s, or open http://%s:%d", COMBOS[g_set.c_menu].name, (COMBOS[g_set.c_menu].mask & BT_L1) ? " (or L3+R3+Right)" : "", ip, WEB_PORT);
++      else snprintf(hm, sizeof hm, "Kuri - LPZ: 60 FPS on. Hold %s to open the menu", COMBOS[g_set.c_menu].name);
+       notify(hm); }
+ #else
+-    notify("LPZ Framegen: MihawkGen ON for 30 s");
++    notify("Kuri - LPZ: MihawkGen ON for 30 s");
+ #endif
+     uint64_t lc = 0, lg = 0;
+ #ifdef AUTO
+@@ -1154,6 +1220,7 @@ int main(void) {
+       if (g_web < 0 && t % 2 == 0) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
+       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
+         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
++        if (g_payload_off || (q % 10 == 0 && replace_pending())) { fprintf(f, "interruptor general APAGADO / relevo o recarga: desmontando\n"); goto payload_off_exit; }   /* [unified] */
+         if (g_gone_pid == pid) break;                 /* (0007) o jogo esta fechando: nao toca mais nele */
+         if (g_game_paused) {                          /* (0008) parado/suspenso (repouso): so confere o estado, sem tocar */
+           int st = game_state(pid); if (st == 2) { g_gone_pid = pid; break; } if (st == 1) continue; g_game_paused = 0; }
+@@ -1207,27 +1274,36 @@ int main(void) {
+         fflush(f); unsigned c = send_report(f, &s); char m[120];
+         if (c) { rf = fopen("/data/lpz/report_envios", "w");
+           if (rf) { fprintf(rf, "%ld\n", (long)now); for (int i = 0; i < nl && i < 2; i++) fprintf(rf, "%ld\n", last[i]); fclose(rf); } }
+-        if (c) { snprintf(g_msg, sizeof g_msg, "  Sent! Your ID: %s", g_player_id); snprintf(m, sizeof m, "LPZ Framegen: problem report sent (code %05X). Thanks!", c); }
+-        else if (!g_network) { snprintf(g_msg, sizeof g_msg, "  Network is off (network=0)"); snprintf(m, sizeof m, "LPZ Framegen: reports are off (network=0 in config.txt)"); }   /* (0012) */
+-        else { snprintf(g_msg, sizeof g_msg, "  Couldn't send. Check the internet"); snprintf(m, sizeof m, "LPZ Framegen: couldn't send the report. Check the PS5 internet connection"); }
++        if (c) { snprintf(g_msg, sizeof g_msg, "  Sent! Your ID: %s", g_player_id); snprintf(m, sizeof m, "Kuri - LPZ: problem report sent (code %05X). Thanks!", c); }
++        else if (!g_network) { snprintf(g_msg, sizeof g_msg, "  Network is off (network=0)"); snprintf(m, sizeof m, "Kuri - LPZ: reports are off (network=0 in config.txt)"); }   /* (0012) */
++        else { snprintf(g_msg, sizeof g_msg, "  Couldn't send. Check the internet"); snprintf(m, sizeof m, "Kuri - LPZ: couldn't send the report. Check the PS5 internet connection"); }
+         notify(m); g_report_req = 0; ui_push(pid);
+       }
+       report_done:;
+       RD(); ov_update(pid, &s);
+       if (s.stage == 5 && want_kind() != s.pipe_kind && !g_menu_open) {   /* so depois de fechar o menu: nada de modos no caminho */
+         guard_set(want_kind());   /* troca de modo pelo menu: desmonta e monta o outro */
+-        { char nm[96]; snprintf(nm, sizeof nm, "LPZ Framegen: switching to %s, one moment...", MODO_NAME[g_set.modo]); notify(nm); }   /* (0027) */
++        { char nm[96]; snprintf(nm, sizeof nm, "Kuri - LPZ: switching to %s, one moment...", MODO_NAME[g_set.modo]); notify(nm); }   /* (0027) */
+         uint32_t old_kind = s.pipe_kind; int r = pipe_switch(pid, f, &s, want_kind());
+-        { char nm[96]; snprintf(nm, sizeof nm, r ? "LPZ Framegen: %s ready" : "LPZ Framegen: %s failed, going back", MODO_NAME[g_set.modo]); notify(nm); }
++        { char nm[96]; snprintf(nm, sizeof nm, r ? "Kuri - LPZ: %s ready" : "Kuri - LPZ: %s failed, going back", MODO_NAME[g_set.modo]); notify(nm); }
+         snprintf(g_msg, sizeof g_msg, r ? "  Ready: %s" : "  Switch failed: reverting", MODO_NAME[g_set.modo]);
+         if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7}; g_set.modo = old_kind <= 9 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
+         ui_push(pid);
+         RD(); t_switch = t; gen_switch = s.gen_frames;
+       }
+-      if ((g_modo_saved != g_set.modo || g_fluxo_saved != g_set.fluxo) && want_kind() == s.pipe_kind && t - t_switch >= 10 && s.gen_frames > gen_switch + 200) {
++      /* [unified] filtro de imagen: encender/apagar o pasar la nitidez de Off a un nivel cambia las listas -> remontar el mismo pipe al cerrar el menu */
++      if (s.stage == 5 && s.pipe_kind >= 1 && want_kind() == s.pipe_kind && !g_menu_open && fx_want_mode() != g_fx_mount_want && t - t_switch >= 10) {
++        fprintf(f, "filtro de imagen: modo %d -> %d: remontando el pipe\n", g_fx_mount_want, fx_want_mode());
++        guard_set(s.pipe_kind); notify("Kuri - LPZ: applying the image filter, one moment...");
++        int r = pipe_switch(pid, f, &s, s.pipe_kind);
++        notify(r ? "Kuri - LPZ: image filter ready" : "Kuri - LPZ: ERROR - the image filter failed. Suspended (settings kept). Use Reload on the web page");
++        if (!r) { g_fx.on = 0; g_fb_fx = 1; susp_save(); pipe_switch(pid, f, &s, s.pipe_kind); }
++        ui_push(pid); RD(); t_switch = t; gen_switch = s.gen_frames;
++      }
++      if (!g_fb_modo && (g_modo_saved != g_set.modo || g_fluxo_saved != g_set.fluxo) && want_kind() == s.pipe_kind && t - t_switch >= 10 && s.gen_frames > gen_switch + 200) {
+         g_modo_saved = g_set.modo; g_fluxo_saved = g_set.fluxo; settings_save(); fprintf(f, "modo %d confirmado e gravado\n", g_set.modo);
+       }
+-      if (g_guard_on && t - g_guard_t >= 15 && s.stage == 5 && s.gen_frames + s.solo_frames > g_guard_frames + 300) { remove(MODE_GUARD); g_guard_on = 0; fprintf(f, "protecao: modo %u ok\n", s.pipe_kind); }
++      if (g_guard_on && t - g_guard_t >= 15 && s.stage == 5 && s.gen_frames + s.solo_frames > g_guard_frames + 300) { remove(MODE_GUARD); remove("/data/lpz/fx_em_teste"); g_guard_on = 0; fprintf(f, "protecao: modo %u ok\n", s.pipe_kind); }
+       if (!g_guard_on && g_guard_t < 0) { g_guard_t = t; g_guard_frames = s.gen_frames + s.solo_frames; g_guard_on = 1; }
+       if (t == 30 && g_ib && s.gen_frames + s.solo_frames > 300) { remove("/data/lpz/ib_em_teste"); fprintf(f, "lista por ponteiro: ok\n"); }
+       if (g_hdr) { FILE *hg = fopen("/data/lpz/hdr_sem_guard", "rb"); int on = hg == NULL; if (hg) fclose(hg);   /* arquivo presente: gerador puro em HDR */
+@@ -1258,8 +1334,8 @@ int main(void) {
+         {
+           if (r) { g_vg_hold = 0; g_vg_early = 0; g_vg_started = 1; apply_live(pid); t_vg_on = t; fprintf(f, "t=%d vetores do jogo prontos: frame gen ligada\n", t);
+                    { char hm[160], ip[32]; g_web_pid = pid; web_open();
+-      if (web_ip(ip, sizeof ip)) snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Menu: hold %s%s, or open http://%s:%d", COMBOS[g_set.c_menu].name, (COMBOS[g_set.c_menu].mask & BT_L1) ? " (or L3+R3+Right)" : "", ip, WEB_PORT);
+-      else snprintf(hm, sizeof hm, "LPZ Framegen: 60 FPS on. Hold %s to open the menu", COMBOS[g_set.c_menu].name);
++      if (web_ip(ip, sizeof ip)) snprintf(hm, sizeof hm, "Kuri - LPZ: 60 FPS on. Menu: hold %s%s, or open http://%s:%d", COMBOS[g_set.c_menu].name, (COMBOS[g_set.c_menu].mask & BT_L1) ? " (or L3+R3+Right)" : "", ip, WEB_PORT);
++      else snprintf(hm, sizeof hm, "Kuri - LPZ: 60 FPS on. Hold %s to open the menu", COMBOS[g_set.c_menu].name);
+       notify(hm); } }
+         }
+         RD();
+@@ -1306,11 +1382,20 @@ int main(void) {
+           if (vt0 >= 0 && s.vbl_count > vb0) {
+             double hz = (double)(s.vbl_count - vb0) / (t - vt0); g_diag.hz = (int)(hz + 0.5);   /* (0011) */
+             if (!hz_logged || (hz > 90) != (hz_logged > 90)) { fprintf(f, "t=%d tela: %.0f Hz\n", t, hz); hz_logged = (int)hz; }
+-            if (hz > 90 && !hz120_warned) { hz120_warned = 1;
+-              notify("LPZ Framegen: your PS5 is outputting 120 Hz. LPZ is made for 60 Hz: turn off 120 Hz output (or the 120 Hz patch) for smooth 60 FPS"); }
++            { int u60 = g_unlock_mode && hz > 20 && hz < 90;   /* [unified] pantalla a 60 Hz con desbloqueo: el juego corre libre y la frame gen genera solo si la cola de la pantalla tiene sitio */
++              if (u60 != g_u60) { g_u60 = u60; { if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; } uint64_t tpf = u60 ? (uint64_t)(16.6667 * 1000.0 * g_tsc_mhz) : 0; kernel_proc_copyin(pid, &tpf, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, u60_tpf), 8); } SETI(unlock60, u60); fprintf(f, "t=%d tela %.0f Hz con desbloqueo: %s\n", t, hz, u60 ? "el juego corre libre, la frame gen genera mientras la cola de la pantalla lo permite" : "modo normal (2 trocas por cuadro)"); } }
++            if (hz >= 110 && g_unlock_mode && g_ul_cap60 && !g_ul_hdmi_ours && !g_ul_div_done) {   /* [unified] 120 Hz negociado por VI-Patch: los divisores los pongo yo (idempotentes) */
++              g_ul_div_done = 1; ul_dividers(pid, f); }
++            if (hz > 90 && !g_unlock_mode && !hz120_warned) { hz120_warned = 1;
++              notify("Kuri - LPZ: your PS5 is outputting 120 Hz. LPZ is made for 60 Hz: turn off 120 Hz output (or the 120 Hz patch) for smooth 60 FPS"); }
+           }
+           vb0 = s.vbl_count; vt0 = t;
+         } }
++      if (g_u60 && t % 60 == 40) { static uint32_t r0, g0, s0; static int tl = -1; if (tl != t) { tl = t; fprintf(f, "t=%d 60 Hz+unlock: en 60 s %u generados, %u reales sin generado, %u vblanks sin imagen nueva, credito %.1f ms\n", t,
++            (uint32_t)(s.gen_frames - g0), (uint32_t)(s.solo_frames - r0), s.u60_starve - s0, g_tsc_mhz ? s.u60_acc / (g_tsc_mhz * 1000.0) : 0.0);
++          r0 = (uint32_t)s.solo_frames; g0 = (uint32_t)s.gen_frames; s0 = s.u60_starve; } }
++      if (g_fxm && t % 60 == 20 && s.pipe_kind >= 1) { uint32_t uw[6] = {0}; kernel_proc_copyout(pid, s.va + g_lp->off_ui + 16, uw, sizeof uw);
++        fprintf(f, "t=%d filtro: modo %d, palabras UI 4..9 en la GPU = %#x %#x %#x %#x %#x(%.3f) %#x\n", t, g_fxm, uw[0], uw[1], uw[2], uw[3], uw[4], *(float *)&uw[4], uw[5]); }
+       if (t % 30 == 5 && s.pipe_kind >= 1 && g_lp->scr_wave) {    /* registrador de scratch do jogo (guardado pela lista) */
+         uint32_t tr = 0xdeadbeef; kernel_proc_copyout(pid, s.va + g_lp->off_mark + 0x100, &tr, 4);
+         fprintf(f, "t=%d TMPRING do jogo=%#x (o nosso=%#x)\n", t, tr, g_lp->scr_waves | ((g_lp->scr_wave >> 10) << 12));
+@@ -1327,6 +1412,7 @@ int main(void) {
+       if (s.stage < 0) break;
+     }
+   }
++  payload_off_exit:;   /* [unified] (el desmontaje de abajo es el mismo de siempre: controle, taxa, req_stop, gancho) */
+   if (pad_rc == 0) { int r2 = write_code(pid, MH_PAD_GOT, &pad_orig, 8); fprintf(f, "controle devolvido rc=%d\n", r2); }
+   if (rate_rc == 0) { uint32_t z0 = 0; kernel_proc_copyin(pid, &z0, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rate_hooked), 4);   /* (0020) */
+     int r3 = write_code(pid, MH_RATE_GOT, &rate_orig, 8); fprintf(f, "taxa do jogo devolvida rc=%d\n", r3); }
+@@ -1338,6 +1424,6 @@ int main(void) {
+   kernel_proc_copyout(pid, HOOK, cur, 5);
+   fprintf(f, "desinstalado rc=%d original=%d\n", urc, !memcmp(cur, ORIG, 5));
+   fclose(f);
+-  notify(MODE == 1 ? "LPZ Framegen: MihawkGen snapshot ready" : "LPZ Framegen: MihawkGen OFF");
++  notify(MODE == 1 ? "Kuri - LPZ: MihawkGen snapshot ready" : "Kuri - LPZ: MihawkGen OFF");
+   return 0;
+ }

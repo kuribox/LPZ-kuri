@@ -1,0 +1,229 @@
+diff --git a/source/boot3/main.c b/source/boot3/main.c
+index b14f0b4..6eb28de 100644
+--- a/source/boot3/main.c
++++ b/source/boot3/main.c
+@@ -24,6 +24,9 @@
+ #include "cave4.h"   /* versao Private: 3o e 4o buffer (quadro extra quando o jogo atrasa) */
+ #else
+ #include "cave.h"
++#include "../shared/vi_guard.h"   /* [unified] coexistencia con VI-Patch */
++#include "../shared/ehcave.h"    /* [unified] el codigo vive en el final del .eh_frame del juego */
++static uint64_t g_cave_va;         /* VA de la rutina del 3er buffer (se calcula al aplicar) */
+ #endif
+ typedef struct { uint32_t app_id; uint64_t u1; uint32_t app_type; char title_id[10]; char u2[0x3c]; } app_info_t;
+ int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
+@@ -55,20 +58,12 @@ static pid_t find_game(void) {
+   if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
+   for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; if (ki->ki_structsize <= 0) break; p += ki->ki_structsize;
+     if (strcmp(ki->ki_comm, "eboot.bin")) continue;
++    if (ki->ki_stat == 5 || (ki->ki_flag & 0x2000)) continue;   /* [unified] zombi (SZOMB) o saliendo (P_WEXIT): el juego que se esta cerrando no cuenta */
+     app_info_t ai; memset(&ai, 0, sizeof ai);
+     if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
+   free(buf); return found;
+ }
+-static int read_weather_fix(void) {   /* (0004, danidomi) "weather_fix=0" no config deixa o clima para outro patch */
+-  int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
+-  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "weather_fix=", 12)) v = atoi(l + 12); fclose(c); }
+-  return v;
+-}
+-static int read_no_vignette(void) {
+-  int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
+-  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "no_vignette=", 12)) v = atoi(l + 12); fclose(c); }
+-  return v != 0;
+-}
++/* [unified] clima (weather fix) y vignette: ya no los aplica Kuri - LPZ, son de VI-Patch */
+ static int read_hdr_opt(void) {   /* com o HDR do PS5 ligado, roda no modo HDR experimental; "hdr_mode=0" no config faz o LPZ ficar de fora */
+   int v = 1; FILE *c = fopen("/data/lpz/config.txt", "r");
+   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "hdr_mode=", 9)) v = atoi(l + 9); fclose(c); }
+@@ -102,6 +97,11 @@ static int write_code(pid_t pid, intptr_t addr, const void *buf, size_t len) {
+   kernel_mprotect(pid, pg, n, old);
+   return rc;
+ }
++#include "../shared/unlock.h"   /* [unified] desbloqueo de FPS + 120 Hz (portado de gk-lpz), VI-Patch manda por dominio */
++static int g_ul_want, g_ul_fps_ours; static uint64_t g_eh_base;
++static void ul_set_flags(pid_t pid, uint32_t bits) {   /* palabra de estado para mihawk: que parte del desbloqueo hice yo */
++  uint32_t cur = 0; kernel_proc_copyout(pid, CAVE_STATE + UL_FLAGS_OFF, &cur, 4);
++  cur = (cur & 0xffffu) | UL_FLAGS_MAGIC | bits; kernel_proc_copyin(pid, &cur, CAVE_STATE + UL_FLAGS_OFF, 4); }
+ /* com o processo congelado: 1 = aplicado, 0 = ainda nao carregado (tentar de novo), <0 = desistir */
+ static int try_patch(pid_t pid) {
+   uint8_t cur[10]; uint64_t created = 0;
+@@ -121,7 +121,19 @@ static int try_patch(pid_t pid) {
+     if (kernel_proc_copyout(pid, CAVE_STATE, rec, sizeof rec)) return 0;
+     for (size_t i = 0; i < sizeof rec; i++) used |= rec[i];
+     if (used) { fprintf(g_log, "registro do 3o buffer (%#llx) em uso por outro patch: nada aplicado\n", (unsigned long long)CAVE_STATE);
+-      notify("LPZ Framegen: another game patch uses the memory LPZ needs. Frame generation not started"); return -8; } }
++      notify("Kuri - LPZ: another game patch uses the memory LPZ needs. Frame generation not started"); return -8; } }
++  { const char *vc = vi_hard_conflict();   /* [unified] VI-Patch manda: una opcion suya activada pisa nuestro codigo -> no tocamos nada */
++    if (vc) { fprintf(g_log, "VI-Patch \"%s\" activado: choca con el codigo de LPZ; nada aplicado (VI-Patch tiene prioridad)\n", vc);
++      notify("Kuri - LPZ: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return -9; }
++  }
++  { uint64_t ehb = eh_cave_base(pid, g_log);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
++    if (!ehb || eh_make_exec(pid, ehb, g_log)) { fprintf(g_log, "cueva de codigo en .eh_frame no disponible: nada aplicado\n");
++      notify("Kuri - LPZ: could not prepare the code area. Frame generation not started"); return -9; }
++    g_eh_base = ehb; g_cave_va = ehb + EH_CAVE3_OFF; }
++  g_ul_want = ul_cfg_unlock(); g_ul_fps_ours = 0;   /* [unified] limite de FPS: lo aplico yo salvo que VI-Patch ("60 FPS"/"40 FPS") lo tenga */
++  if (!g_ul_want) fprintf(g_log, "unlock: desactivado (unlock=0): modo LPZ 30 FPS reales / 60 Hz\n");
++  else if (ul_vi_owns_fps()) fprintf(g_log, "unlock fps: VI-Patch (60/40 FPS) se encarga del limite de FPS: LPZ cede y adapta el framegen\n");
++  else g_ul_fps_ours = ul_preflight(pid, g_log) == 0;
+   const uint64_t POOL_STOCK = 0x185c00000ULL, POOL_NEW = POOL_STOCK - POOL_CUT;
+   for (int i = 0; i < 10; i++) {
+     uint64_t v = 0; kernel_proc_copyout(pid, BASE + POOL_RVAS[i], &v, 8);
+@@ -144,31 +156,29 @@ static int try_patch(pid_t pid) {
+   uint32_t opts = read_hdr_opt() ? 1u : 0u;              /* bit 0: 3o buffer tambem em HDR */
+   kernel_proc_copyin(pid, &opts, CAVE_STATE + 0x24, 4);
+   fprintf(g_log, "HDR experimental: %s (hdr_mode no config)\n", opts ? "ligado" : "desligado");
+-  int r1 = write_code(pid, CAVE_ADDR, CAVE_CODE, sizeof CAVE_CODE);
+-  int r2 = write_code(pid, CAVE_HOOK, CAVE_CALL, 5);
+-  uint8_t c1[16], c2[5]; kernel_proc_copyout(pid, CAVE_ADDR, c1, 16); kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
+-  int ok = !memcmp(c1, CAVE_CODE, 16) && !memcmp(c2, CAVE_CALL, 5);
+-  fprintf(g_log, "3o buffer: rotina rc=%d gancho rc=%d confere=%d\n", r1, r2, ok);
++  /* [unified] la rutina se monta con la direccion real: jmp final a RegisterBuffers2 y la llamada del gancho son relativos */
++  uint8_t code[sizeof CAVE_CODE]; memcpy(code, CAVE_CODE, sizeof code);
++  int32_t jrel = (int32_t)(CAVE_REG2 - (g_cave_va + sizeof code)), crel = (int32_t)(g_cave_va - (CAVE_HOOK + 5));
++  memcpy(code + CAVE_JMP_REL_OFF, &jrel, 4);
++  uint8_t call[5] = {0xe8}; memcpy(call + 1, &crel, 4);
++  int r1 = eh_write(pid, g_cave_va, code, sizeof code);          /* sin devolver la proteccion: tiene que seguir ejecutable */
++  int r2 = r1 ? -1 : write_code(pid, CAVE_HOOK, call, 5);     /* el gancho solo se pone si la rutina quedo bien escrita */
++  uint8_t c2[5]; kernel_proc_copyout(pid, CAVE_HOOK, c2, 5);
++  int ok = !r1 && !memcmp(c2, call, 5);
++  fprintf(g_log, "3o buffer: rutina %#llx rc=%d gancho rc=%d confere=%d\n", (unsigned long long)g_cave_va, r1, r2, ok);
++  if (ok && g_ul_fps_ours) { if (ul_apply_cap(pid, g_log)) g_ul_fps_ours = 0; }   /* si falla, sigue el modo 30 FPS de LPZ */
++  if (ok) ul_set_flags(pid, g_ul_fps_ours ? UL_F_FPS_OURS : 0);
+   return ok ? 1 : -6;
+ }
+ /* Correcoes do jogo trazidas do FPS Unlocker (leomars32012-cyber) (PPSA38500 01.002.001), so as correcoes:
+  *  close_fix   - CE-108255-1 ao fechar o jogo: pula a checagem sincrona SAVEDATAA00/SPACECHECK00.dat
+- *  weather_fix - devolve a variacao de clima
++ * ([unified] weather_fix ya no: el clima es de VI-Patch)
+  * Cada trecho so e escrito se estiver com os bytes originais; se ja estiver corrigido (pelo desbloqueador),
+  * fica como esta. Grupo com bytes desconhecidos ou misturados: nao mexe. */
+ struct fix_site { uint32_t rva; uint8_t len; uint8_t orig[20], patch[20]; };
+ static const struct fix_site CLOSE_FIX[] = {
+   {0x65742c0u, 7, {0x48,0x8d,0x9d,0x54,0xfe,0xff,0xff}, {0x31,0xdb,0xe9,0x49,0x04,0x00,0x00}},   /* lea rbx,[rbp-0x1ac] -> xor ebx,ebx; jmp */
+ };
+-static const struct fix_site WEATHER_FIX[] = {
+-  {0x14e749fu, 4, {0x41,0x8b,0x0c,0x90}, {0x89,0xd1,0x66,0x90}},
+-  {0x14e744du, 3, {0x8d,0x42,0xff}, {0x8d,0x42,0x72}},
+-  {0x14e7445u, 4, {0x41,0x8b,0x04,0x90}, {0x89,0xd0,0x66,0x90}},
+-  {0x14e7439u, 5, {0x4c,0x8b,0x44,0xfe,0x08}, {0x0f,0x1f,0x44,0x00,0x00}},
+-  {0x14e7435u, 4, {0x41,0x89,0x57,0x08}, {0x0f,0x1f,0x40,0x00}},
+-  {0x14e742cu, 6, {0x44,0x0f,0xb7,0x4c,0xfe,0x10}, {0x41,0xb9,0xb5,0x00,0x00,0x00}},
+-  {0x14e7421u, 9, {0x48,0x8b,0x74,0xd6,0x08,0x48,0x8d,0x3c,0xbf}, {0x6b,0xc0,0x43,0x66,0x0f,0x1f,0x44,0x00,0x00}},
+-};
+ #ifdef LPZ_SKIP_INTRO
+ /* (0028, so na build de teste: -DLPZ_SKIP_INTRO) pula o video do logo da Rockstar na abertura. "Skip intro logos" do
+  * VI-Patch (ZiZc3, github.com/ZiZc3/VI-Patch), mesmos bytes. Originais conferidos no eboot 01.002.001: 9 bytes livres
+@@ -186,18 +196,24 @@ static const struct fix_site MB_FIX[] = {
+   {0x4067792u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur: mov al,[rax+0x528] -> xor al,al */
+   {0x64bbf36u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur (2o) */
+ };
+-/* vignette (bordas escurecidas ao dirigir/mirar): os 2 pontos achados pelo FPS Unlocker (leomars32012-cyber). Em HDR o escurecido fica
+- * bem mais evidente. "no_vignette=0" no config do LPZ deixa como o jogo vem. */
+-static const struct fix_site VIG_FIX[] = {
+-  {0x00a722afu, 6, {0x0f,0x85,0xa3,0x00,0x00,0x00}, {0xe9,0xa4,0x00,0x00,0x00,0x90}},
+-  {0x00a724cdu, 6, {0x0f,0x85,0x30,0x01,0x00,0x00}, {0xe9,0x31,0x01,0x00,0x00,0x90}},
+-};
+ /* modo Performance (padrao; menu: Graphics): sombras e volumetricos mais leves. Native: como o jogo vem */
+-static const struct fix_site GFX_FIX[] = {
+-  {0x3f74417u, 6, {0x8b,0x83,0x64,0x0c,0x00,0x00}, {0xb8,0x01,0x00,0x00,0x00,0x90}},   /* sombras: mapa tier 1 (1280) */
+-  {0x3f741b9u, 6, {0x8b,0x83,0xa8,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* volumetricos (raymarch) tier 0 */
+-  {0x3f741c5u, 6, {0x8b,0x83,0xa4,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* volumetricos (luz) tier 0 */
++/* [unified] graficos por separado, como low_shadows=1 / low_reflections=1 / low_volumetric=1 del FPS Unlocker de HSgod
++ * (github.com/HSgod/ps5-fpsunlocker-gta6, src/gtavi-unlockfps.c). Ninguno toca sitios de VI-Patch (tools/check_regions.py). */
++static const struct fix_site SH_FIX[] = {
++  {0x3f74417u, 6, {0x8b,0x83,0x64,0x0c,0x00,0x00}, {0xb8,0x01,0x00,0x00,0x00,0x90}},   /* DirectionalShadowQuality: mapa tier 1 (1280) */
++};
++static const struct fix_site RF_FIX[] = {
++  {0x3f73f11u, 7, {0x83,0xbb,0x88,0x0c,0x00,0x00,0x00}, {0x39,0xc0,0x90,0x90,0x90,0x90,0x90}},   /* ReflectionQuality: cmp [rbx+0xc88],0 -> cmp eax,eax (mapa 256 -> 128) */
++};
++static const struct fix_site VOL_FIX[] = {
++  {0x3f741b9u, 6, {0x8b,0x83,0xa8,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* VolumetricsRaymarchQuality tier 0 */
++  {0x3f741c5u, 6, {0x8b,0x83,0xa4,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* VolumetricsLightingQuality tier 0 */
+ };
++static int cfg_key(const char *k, int def) {   /* "k=valor" en /data/lpz/config.txt (def si no esta) */
++  int v = def; size_t n = strlen(k); FILE *c = fopen("/data/lpz/config.txt", "r");
++  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, k, n) && l[n] == '=') v = atoi(l + n + 1); fclose(c); }
++  return v;
++}
+ /* resolucao interna: TAA2U::Update() vira "escala fixa" (18 bytes): mov eax,<escala>; mov [rdi+0x90],eax;
+  * mov [rdi+0x94],eax; ret. A frame gen foi feita para 60% (2304x1296 numa saida 4K). */
+ static struct fix_site g_res_fix = {0x62eadc0u, 18,
+@@ -205,7 +221,7 @@ static struct fix_site g_res_fix = {0x62eadc0u, 18,
+ static int read_res_pct(void) {   /* "res_pct=" no config do LPZ (menu: Render resolution); padrao 60 */
+   int v = 60; FILE *c = fopen("/data/lpz/config.txt", "r");
+   if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, "res_pct=", 8)) v = atoi(l + 8); fclose(c); }
+-  return v >= 50 && v <= 60 ? v : 60;   /* (v1.2.1) acima de 60% o jogo crasha na abertura: valor antigo (65/67%) vira 60 */
++  return v == 0 ? 0 : v >= 50 && v <= 60 ? v : 60;   /* [unified] 0 = Off: el juego usa su resolucion normal */   /* (v1.2.1) acima de 60% o jogo crasha na abertura: valor antigo (65/67%) vira 60 */
+ }
+ static int read_native_gfx(void) {   /* (30/11) padrao: graficos como o jogo vem (muita gente ja usa outros patches).
+    * "gfx_leve=1" no config do LPZ liga sombras e volumetricos mais leves. (A chave antiga graficos_nativos e ignorada.) */
+@@ -235,15 +251,16 @@ static void apply_fix_group(pid_t pid, const struct fix_site *s, int n, const ch
+   }
+   fprintf(g_log, "%s: aplicada rc=%d\n", name, rc);
+ }
++#include "../shared/payload_off.h"
+ int main(void) {
+   mkdir("/data/lpz", 0777);
+   g_log = fopen("/data/lpz/boot3.txt", "w"); if (!g_log) return 1;
+   setvbuf(g_log, NULL, _IONBF, 0);
+   fprintf(g_log, "lpz framegen boot3: esperando o jogo abrir\n");
+-  if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("LPZ Framegen: close the game and run again"); return 1; }
++  if (find_game() > 0) { fprintf(g_log, "o jogo ja esta aberto: feche e rode de novo\n"); fclose(g_log); notify("Kuri - LPZ: close the game and run again"); return 1; }
+ #ifndef WAIT_FOREVER
+   /* (0035) disparado de novo pelo launcher depois de o jogo fechar (ou dos 10 min): espera calado */
+-  if (access("/data/lpz/boot3_quieto", F_OK)) notify("LPZ Framegen: ready. Start the game");
++  if (access("/data/lpz/boot3_quieto", F_OK)) notify("Kuri - LPZ: ready. Start the game");
+   else { remove("/data/lpz/boot3_quieto"); fprintf(g_log, "(de novo, sem notificacao)\n"); }
+ #endif
+   long start = ms_now(); pid_t pid = -1;
+@@ -254,6 +271,7 @@ int main(void) {
+ #endif
+   if (pid <= 0) { fprintf(g_log, "o jogo nao abriu em 10 min (o launcher dispara de novo)\n"); fclose(g_log); return 1; }   /* (0003) sem aviso: nao e erro */
+   fprintf(g_log, "pid=%d achado em %ld ms\n", pid, ms_now() - start);
++  if (cfg_payload_off()) { fprintf(g_log, "interruptor general APAGADO (payload_off=1): no se toca el juego\n"); fclose(g_log); return 0; }   /* [unified] */
+   int r = 0, tries = 0;
+   for (; tries < 5000; tries++) {                       /* ate ~5 s de tentativas */
+     if (game_leaving(pid)) { r = 0; break; }          /* (0008) o jogo fechou no meio */
+@@ -264,23 +282,32 @@ int main(void) {
+     usleep(1000);
+   }
+   fprintf(g_log, "resultado=%d tentativas=%d\n", r, tries);
+-  if (r != 0 && !game_leaving(pid)) { int frozen = !kill(pid, SIGSTOP);         /* correcoes do jogo (do desbloqueador) */
++  if (r != 0 && r != -9 && !game_leaving(pid)) { int frozen = !kill(pid, SIGSTOP);         /* correcoes do jogo (do desbloqueador) */
+     apply_fix_group(pid, CLOSE_FIX, 1, "close_fix (fechar o jogo)");
+ #ifdef LPZ_SKIP_INTRO
+     apply_fix_group(pid, INTRO_FIX, 2, "pular a intro (build de teste)");
+ #endif
+-    if (read_weather_fix()) apply_fix_group(pid, WEATHER_FIX, 7, "weather_fix (clima)");
+-    else fprintf(g_log, "weather_fix: desligada (weather_fix=0 no config)\n");
+     apply_fix_group(pid, MB_FIX, 2, "motion blur");
+-    if (read_no_vignette()) apply_fix_group(pid, VIG_FIX, 2, "vignette (bordas escuras)");
+-    else fprintf(g_log, "vignette: como o jogo vem (no_vignette=0)\n");
+-    if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
+-    else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
++    fprintf(g_log, "clima y vignette: no los toca Kuri - LPZ (activalos en VI-Patch si los quieres)\n");
++    { int old = !read_native_gfx();   /* config viejo: gfx_leve=1 = sombras + volumetricos */
++      if (cfg_key("low_shadows", old)) apply_fix_group(pid, SH_FIX, 1, "sombras bajas (HSgod)"); else fprintf(g_log, "sombras: como o jogo vem\n");
++      if (cfg_key("low_reflections", 0)) apply_fix_group(pid, RF_FIX, 1, "reflejos bajos (HSgod)"); else fprintf(g_log, "reflejos: como o jogo vem\n");
++      if (cfg_key("low_volumetric", old)) apply_fix_group(pid, VOL_FIX, 2, "volumetricos bajos (HSgod)"); else fprintf(g_log, "volumetricos: como o jogo vem\n"); }
+     int pct = read_res_pct(); build_res_fix(pct);
+-    fprintf(g_log, "resolucao interna: %d%%\n", pct);
+-    apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)");
++    if (vi_on("1080p")) fprintf(g_log, "resolucao interna: VI-Patch (1080p) se encarga: LPZ cede\n");
++    else if (pct == 0) fprintf(g_log, "resolucao interna: Off (juego normal): LPZ no la toca\n");
++    else {
++      fprintf(g_log, "resolucao interna: %d%%\n", pct);
++      apply_fix_group(pid, &g_res_fix, 1, "resolucao interna (TAA2U)"); }
+     if (frozen) kill(pid, SIGCONT); }
++  if (r == 1 && g_ul_want && !ul_cfg_hz120()) fprintf(g_log, "120 Hz: desactivado (hz120=0): la pantalla se queda como este; el desbloqueo de FPS sigue" "\n");
++  if (r == 1 && g_ul_want && ul_cfg_hz120() && !game_leaving(pid)) {   /* [unified] 120 Hz: lo negocio yo salvo que VI-Patch ("120 Hz") lo tenga */
++    int cap60 = g_ul_fps_ours || ul_vi_cap60();
++    if (!cap60) fprintf(g_log, "unlock 120 Hz: no hay limite de 60 FPS activo (ni mio ni de VI-Patch): se queda en 60 Hz\n");
++    else if (ul_vi_owns_120()) fprintf(g_log, "unlock 120 Hz: VI-Patch (120 Hz) negocia el HDMI; mihawk pone los divisores al medir la pantalla\n");
++    else if (ul_f120_negotiate(pid, g_eh_base + EH_F120_OFF, 1, g_log)) ul_set_flags(pid, (g_ul_fps_ours ? UL_F_FPS_OURS : 0) | UL_F_HDMI_OURS);
++  }
+   fclose(g_log);
+-  notify(r == 1 ? "LPZ Framegen: third buffer + 128 MB pool ready" : "LPZ Framegen: not applied, see heap.txt");
++  notify(r == 1 ? "Kuri - LPZ: third buffer + 128 MB pool ready" : "Kuri - LPZ: not applied, see heap.txt");
+   return r == 1 ? 0 : 1;
+ }

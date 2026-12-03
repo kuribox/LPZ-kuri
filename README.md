@@ -38,24 +38,7 @@ Details: `docs/ARCHITECTURE.md` and `docs/overlaps.md`.
 
 ## What changed, and where it comes from
 
-| Change | Origin |
-|---|---|
-| Frame generation: MihawkGen, Guard, Lossless path, in-game menu, web page, third buffer, pacing | **LPZ Framegen** (Lilpez), MihawkGen by Mihawk |
-| FPS unlock (timer / frame-lock globals, 1/3000 s, requested frame lock), HDMI 120 Hz request | **gk-lpz** (gangouskhan), from **HSgod**'s FPS Unlocker; HDMI 120 Hz method originally by **illusionyy** |
-| Code moved to `.eh_frame`, state relocation, region checks, shared-site policy | this project |
-| Unlock and 120 Hz as independent options | this project |
-| FPS unlock + frame generation: **works well only at 120 Hz** (one generated frame per real one). At 60 Hz the game ends up at 30 real FPS with frame generation filling to 60, so the unlock gives nothing there; the 60 Hz presets leave it off | this project |
-| Resolution Off / 50 / 55 / 60 | this project |
-| Presets 60 Hz + Filter / 60 Hz (game at 30 + frame gen, no unlock) / 120 Hz + Filter / 120 Hz (unlock + 120 Hz output) / Custom; "+ Filter" = image filter on, sharpen 8, color look | this project |
-| Launcher goes back to waiting for the game 2 s after it closes and ignores the closing (zombie) game process | this project |
-| Low shadows / low reflections / low volumetrics as separate switches | patch sites from **HSgod**'s FPS Unlocker (`low_shadows=1`, `low_reflections=1`, `low_volumetric=1`) |
-| Weather fix and vignette patches removed (left to VI-Patch) | this project |
-| Tabbed in-game menu (L1 / R1 switch tabs) | this project |
-| Master on/off switch, hot reload | this project |
-| Image filter (sharpen, color, FSR RCAS option) | this project; RCAS is from AMD FidelityFX FSR 1 (MIT) |
-| Discreet FPS counter with CPU / SoC temperatures | this project (replaces LPZ's counter, which is kept as a fallback if the new one does not fit) |
-| Web page restyle, "Report a problem" removed, update notice and version check disabled, renamed to *Kuri - LPZ* | this project |
-| Check scripts (`tools/check_*.py`, `verify_reloc.py`) | this project |
+Kuri - LPZ is built on LPZ Framegen (Lilpez), with the FPS-unlock work of gk-lpz / HSgod's FPS Unlocker and a coexistence layer for VI-Patch; the image filter, tabbed menu, presets, counter and the rest are new. The full list of changes, the files they touch and how to re-apply them on a newer LPZ or VI-Patch is in [`docs/PORTING.md`](docs/PORTING.md).
 
 An experiment to sharpen only the real frames inside the generator was removed because it broke the picture; the independent filter replaces it.
 

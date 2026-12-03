@@ -1,0 +1,29 @@
+diff --git a/source/boot3/mkcave3.py b/source/boot3/mkcave3.py
+index 0f319ff..4d586e3 100644
+--- a/source/boot3/mkcave3.py
++++ b/source/boot3/mkcave3.py
+@@ -8,7 +8,7 @@ Estado (CAVE_STATE): +0 estado (2 = pronto, 3 = HDR: nada feito), +4 indice do 3
+ o atributo do registro e o do proprio jogo, entao o buffer sai em 2:10:10:10 como os dele). Monta com o clang (sintaxe Intel); enderecos absolutos (eboot em 0x400000)."""
+ import os, subprocess, tempfile
+ B = 0x400000
+-CAVE = B + 0x8f6bc00
++CAVE = 0                      # [unified] la rutina vive en el .eh_frame del juego (shared/ehcave.h): jmp REG2 y la llamada del gancho se calculan EN EJECUCION
+ STATE = B + 0xE7C6F80          # (v1.2.1) era 0xE7C7F00: outros patches do jogo (VI Patch) guardam dados la; ideia do PR #12/#25
+ FMT = B + 0xE7BBA94            # formato dos buffers de tela do jogo: 28 SDR (8 bits), 24 HDR (10 bits)
+ REG2, ALLOC, MAP, DMSIZE = B + 0x8f678e0, B + 0x8f669f0, B + 0x8f66a10, B + 0x8f66a00
+@@ -99,11 +99,10 @@ subprocess.check_call([llvm + 'llvm-objcopy.exe', '-O', 'binary', '--only-sectio
+ code = open(b, 'rb').read()
+ code += b'\xe9' + ((REG2 - (CAVE + len(code) + 5)) & 0xffffffff).to_bytes(4, 'little')   # jmp REG2
+ hook = b'\xe8' + ((CAVE - (HOOK + 5)) & 0xffffffff).to_bytes(4, 'little')                 # call CAVE
+-assert len(code) <= 0x400, len(code)                                                     # espaco livre ate o fim da pagina
++assert len(code) <= 0x200, len(code)   # EH_CAVE3_MAX                                                     # espaco livre ate o fim da pagina
+ old = open('cave_3buf.h').read()
+-assert ('CAVE_CALL[5] = {%s}' % ','.join(str(x) for x in hook)) in old, 'chamada diferente da versao anterior'
+ with open('cave.h', 'w', newline='\n') as f:
+-    f.write('#define CAVE_ADDR %#xULL\n#define CAVE_STATE %#xULL\n#define CAVE_HOOK %#xULL\n' % (CAVE, STATE, HOOK))
++    f.write('#define CAVE_STATE %#xULL\n#define CAVE_HOOK %#xULL\n#define CAVE_REG2 %#xULL\n#define CAVE_JMP_REL_OFF %d\n' % (STATE, HOOK, REG2, len(code) - 4))
+     f.write('static const uint8_t CAVE_CODE[%d] = {%s};\n' % (len(code), ','.join(str(x) for x in code)))
+-    f.write('static const uint8_t CAVE_CALL[5] = {%s};\nstatic const uint8_t CAVE_ORIG[5] = {0xe8, 0x06, 0x98, 0xa4, 0x00};\n' % ','.join(str(x) for x in hook))
+-print(len(code), 'bytes; chamada', hook.hex())
++    f.write('static const uint8_t CAVE_ORIG[5] = {0xe8, 0x06, 0x98, 0xa4, 0x00};\n')
++print(len(code), 'bytes; jmp rel en +%d' % (len(code) - 4))

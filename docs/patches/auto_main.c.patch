@@ -1,0 +1,148 @@
+diff --git a/source/auto/main.c b/source/auto/main.c
+index 52f2ee4..4f7fca1 100644
+--- a/source/auto/main.c
++++ b/source/auto/main.c
+@@ -27,8 +27,11 @@ static void notify(const char *msg) {
+ static pid_t find_game(void) {
+   int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0}; size_t sz = 0; pid_t found = -1;
+   if (sysctl(mib, 4, NULL, &sz, NULL, 0)) return -1;
+-  void *buf = malloc(sz); if (!buf || sysctl(mib, 4, buf, &sz, NULL, 0)) return -1;
+-  for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; p += ki->ki_structsize;
++  sz += 16 * 1024;   /* [unified] procesos nuevos entre las dos llamadas: sin margen la 2a fallaba y el juego "desaparecia" */
++  void *buf = malloc(sz); if (!buf) return -1;
++  if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
++  for (char *p = buf; p < (char *)buf + sz;) { struct kinfo_proc *ki = (struct kinfo_proc *)p; if (ki->ki_structsize <= 0) break; p += ki->ki_structsize;
++    if (ki->ki_stat == 5 || (ki->ki_flag & 0x2000)) continue;   /* [unified] zombi (SZOMB) o saliendo (P_WEXIT): el juego que se esta cerrando no cuenta */
+     app_info_t ai; memset(&ai, 0, sizeof ai);
+     if (!sceKernelGetAppInfo(ki->ki_pid, &ai) && !strcmp(ki->ki_comm, "eboot.bin") && strstr(ai.title_id, "38500")) { found = ki->ki_pid; break; } }
+   free(buf); return found;
+@@ -93,11 +96,12 @@ static int unlocker_running(void) {
+ #include "../mihawk/state.h"
+ #include "../mihawk/menu_logic.h"   /* o mesmo menu do jogo, para a pagina */
+ #define WEB_IN_GAME 0
++#include "../shared/payload_off.h"
+ #include "../mihawk/web_menu.h"   /* (v1.2.1) http://<IP do PS5>:7979 com o jogo fechado: grava no config */
+ /* (correcao 0001) a consulta de versao usa libSceHttp2/libSceSsl, e com elas o launcher nao iniciava no FW 11.60
+  * (nem a 1a notificacao). Desligada por padrao: so entra compilando com -DLPZ_UPDATE_CHECK (e -lSceHttp2 -lSceSsl). */
+ #ifdef LPZ_UPDATE_CHECK
+-#include "update_check.h"
++/* [unified] sin aviso de versiones nuevas del LPZ original: este build es propio (update_check.h ya no se usa) */
+ #endif   /* (v1.2.1) aviso de versao nova (so avisa) */
+ static void web_before(void) {
+   settings_load(); g_has_lsfg = access("/data/lpz/lossless.pack", R_OK) == 0;
+@@ -133,7 +137,11 @@ static long boot_time(void) {
+   int mib[2] = {CTL_KERN, KERN_BOOTTIME}; struct timeval tv; size_t sz = sizeof tv;
+   return sysctl(mib, 2, &tv, &sz, NULL, 0) ? 0 : (long)tv.tv_sec;
+ }
++static void web_close(void);
+ static void heartbeat(void) {   /* no maximo a cada 5 s: um arquivo de ~40 bytes */
++  if (replace_pending()) {   /* [unified] un launcher nuevo pide el relevo: el injector ya se retira (replace_pending cuenta como payload_off); espera y sale */
++    FILE *rq = fopen("/data/lpz/replace.req", "r"); int np = 0; if (rq) { if (fscanf(rq, "%d", &np) != 1) np = 0; fclose(rq); }
++    if (np != (int)getpid()) { logf2("relevo: otro launcher pide tomar el lugar; desmontando y saliendo"); sleep(8); web_close(); remove("/data/lpz/auto.pid"); logf2("relevo: listo, saliendo"); exit(0); } }
+   static long last; long now = (long)time(NULL); if (last && now - last < 5) return; last = now;
+   FILE *pf = fopen("/data/lpz/auto.pid", "w"); if (pf) { fprintf(pf, "%d %ld %ld\n", getpid(), boot_time(), now); fclose(pf); }
+ }
+@@ -153,7 +161,15 @@ static void idle(int secs) {   /* espera atendendo a pagina */
+ int main(void) {
+   mkdir("/data/lpz", 0777);
+   /* (0002) antes de abrir o log: o auto.txt e do launcher que ja esta rodando */
+-  if (another_launcher()) { notify("LPZ Framegen: already running - restart the console to load a different version"); return 1; }
++  if (another_launcher()) {   /* [unified] recarga en caliente: se le pide al viejo que desmonte y salga, y este lo reemplaza */
++    FILE *rq = fopen("/data/lpz/replace.req", "w"); if (rq) { fprintf(rq, "%d\n", getpid()); fclose(rq); }
++    notify("Kuri - LPZ: replacing the running version...");
++    int gone = 0; for (int i = 0; i < 40 && !gone; i++) { sleep(1); FILE *pf = fopen("/data/lpz/auto.pid", "r"); if (!pf) gone = 1; else fclose(pf); }
++    remove("/data/lpz/replace.req");
++    if (!gone) { notify("Kuri - LPZ: the running version did not exit - restart the console to load a different version"); return 1; }
++    sleep(2); if (another_launcher()) { notify("Kuri - LPZ: already running - restart the console to load a different version"); return 1; }
++    notify("Kuri - LPZ: updated, starting the new version");
++  }
+   remove("/data/lpz/auto_prev.txt"); rename("/data/lpz/auto.txt", "/data/lpz/auto_prev.txt");   /* (0010) guarda o anterior */
+   g_log = fopen("/data/lpz/auto.txt", "w");
+   logf2("lpz framegen auto: residente");
+@@ -162,17 +178,17 @@ int main(void) {
+   logf2("passo 2: procurando outro unlocker");
+   /* o que a frame gen precisa do jogo FPS Unlocker agora vem no proprio LPZ (boot3). Se ele estiver rodando junto,
+    * ele pode destravar o FPS (o padrao dele e fps=60) e brigar com as mesmas correcoes: avisa. */
+-  if (unlocker_running()) { logf2("aviso: FPS Unlocker rodando junto (nao e preciso)"); notify("LPZ Framegen: the FPS Unlocker is not needed - remove it from autoload"); }
++  if (unlocker_running()) { logf2("aviso: FPS Unlocker rodando junto (nao e preciso)"); notify("Kuri - LPZ: the FPS Unlocker is not needed - remove it from autoload"); }
+   logf2("passo 3: abrindo a pagina (porta 7979)");
+   { int wo = web_open(); char l3[64]; snprintf(l3, sizeof l3, "passo 3: pagina rc=%d", wo); logf2(l3); }
+   logf2("passo 4: buscando o IP");
+   { char ip[32] = "", m[160]; for (int i = 0; i < 10 && !web_ip(ip, sizeof ip); i++) { heartbeat(); sleep(1); }   /* (a rede pode demorar no boot) */
+     { char l5[80]; snprintf(l5, sizeof l5, "passo 5: IP=%s, mandando a notificacao", ip[0] ? ip : "(nenhum)"); logf2(l5); }
+-    if (ip[0]) snprintf(m, sizeof m, "LPZ Framegen: active. Settings: http://%s:%d", ip, WEB_PORT); else snprintf(m, sizeof m, "LPZ Framegen: automatic frame generation active");
++    if (ip[0]) snprintf(m, sizeof m, "Kuri - LPZ: active. Settings: http://%s:%d", ip, WEB_PORT); else snprintf(m, sizeof m, "Kuri - LPZ: automatic frame generation active");
+     notify(m); }
+ #ifdef LPZ_UPDATE_CHECK
+   logf2("passo 6: consulta de versao");
+-  update_check_start();
++  /* update_check_start(); desactivado */
+ #endif
+   logf2("passo 7: entrando no ciclo do jogo");
+   remove("/data/lpz/boot3_quieto");   /* (0035) a 1a espera avisa ("ready"); as seguintes nao */
+@@ -182,9 +198,10 @@ int main(void) {
+     while (find_game() > 0) idle(2);              /* (se ligou com o jogo aberto, espera ele fechar) */
+     if (ciclo > 1) {   /* (0035) o jogo acabou de fechar: o sistema ainda esta desmontando ele. Nada de payload novo nem
+                         * notificacao nesse meio: so depois de 10 s seguidos sem o jogo o boot3 volta a esperar, calado */
+-      for (int quiet = 0; quiet < 10; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }
++      for (int quiet = 0; quiet < 2; ) { quiet = find_game() > 0 ? 0 : quiet + 1; idle(1); }   /* [unified] 2 s (antes 10): volver a esperar el juego enseguida */
+       FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);
+     }
++    if (cfg_payload_off()) { logf2("interruptor general APAGADO: el launcher espera y no toca nada"); while (cfg_payload_off()) idle(2); logf2("interruptor general ENCENDIDO"); while (find_game() > 0) idle(2); }   /* [unified] */
+     int r = launch(elf_boot3, elf_boot3_end);
+     snprintf(line, sizeof line, "ciclo %d: boot3 disparado rc=%d", ciclo, r); logf2(line);
+     if (r) { idle(10); continue; }
+@@ -197,11 +214,12 @@ int main(void) {
+         if (time(NULL) - t0 >= 601) { FILE *q = fopen("/data/lpz/boot3_quieto", "w"); if (q) fclose(q);   /* (0035) sem notificacao */
+           r = launch(elf_boot3, elf_boot3_end); t0 = time(NULL);
+           snprintf(line, sizeof line, "ciclo %d: 10 min sem o jogo, boot3 disparado de novo rc=%d", ciclo, r); logf2(line); } } }
+-    int ok = 0;
++    int ok = 0, hdr = 0;
++    int off = cfg_payload_off();   /* [unified] interruptor general: ni el 3er buffer ni el injector */
++    if (off) logf2("interruptor general APAGADO: no se toca el juego");
+     /* rede de seguranca: o boot3 congela o jogo (SIGSTOP) para aplicar as correcoes; se ele cair no meio, o jogo
+      * ficaria parado para sempre. Nos primeiros 30 s, manda SIGCONT a cada segundo (sem efeito se ja esta rodando). */
+-    int hdr = 0;
+-    for (int t = 0; t < 600 && find_game() == pid && !game_leaving(pid); t++) {   /* (0008) */
++    for (int t = 0; !off && t < 600 && find_game() == pid && !game_leaving(pid); t++) {   /* (0008) */
+       if (t >= 3 && t < 30) kill(pid, SIGCONT);
+       uint32_t st = third_buffer_state(pid);
+       if (st == 2) { ok = 1; break; }
+@@ -209,23 +227,31 @@ int main(void) {
+       idle(1);
+     }
+     snprintf(line, sizeof line, "ciclo %d: jogo pid=%d 3o buffer=%d hdr=%d", ciclo, pid, ok, hdr); logf2(line);
+-    if (hdr) {
+-      notify("LPZ Framegen: off because HDR is on and HDR mode is Off. Turn HDR off in the PS5 settings, or set hdr_mode=1 in /data/lpz/config.txt");
++    if (off) {
++    } else if (hdr) {
++      notify("Kuri - LPZ: off because HDR is on and HDR mode is Off. Turn HDR off in the PS5 settings, or set hdr_mode=1 in /data/lpz/config.txt");
+     } else if (ok) {
+       idle(8);                                     /* deixa a abertura assentar */
+-      if (find_game() == pid) {
++      if (find_game() == pid && !cfg_payload_off()) {
+         g_web_want = 0; web_close();               /* a pagina passa para o injetor (muda na hora) */
+         r = launch(elf_mihawk, elf_mihawk_end);
+         snprintf(line, sizeof line, "ciclo %d: frame gen disparada rc=%d", ciclo, r); logf2(line);
+       }
+     } else {
+-      notify("LPZ Framegen: third buffer missing, frame generation not started");
++      notify("Kuri - LPZ: third buffer missing, frame generation not started");
+     }
+     /* 3. espera o jogo fechar */
+-    while (find_game() == pid) idle(2);
++    while (find_game() == pid) { idle(1); if (!g_web_want && cfg_payload_off() && !replace_pending()) g_web_want = 1;
++      if (!access("/data/lpz/reload.req", F_OK)) {   /* [unified] "Reload" de la pagina web: el injector se retira (replace.req) y se vuelve a lanzar sin tocar el archivo de configuracion */
++        remove("/data/lpz/reload.req"); logf2("recarga pedida desde la web");
++        FILE *rq = fopen("/data/lpz/replace.req", "w"); if (rq) { fprintf(rq, "%d\n", getpid()); fclose(rq); }
++        for (int w = 0; w < 10; w++) idle(1);
++        remove("/data/lpz/replace.req"); remove("/data/lpz/fx_em_teste"); remove("/data/lpz/modo_em_teste");
++        if (ok && find_game() == pid && !cfg_payload_off()) { g_web_want = 0; web_close(); r = launch(elf_mihawk, elf_mihawk_end); snprintf(line, sizeof line, "recarga: injector lanzado de nuevo rc=%d", r); logf2(line); }
++        else g_web_want = 1;
++      } }   /* [unified] apagado desde la web con el juego abierto: el injector se retira y la pagina vuelve al launcher */
+     snprintf(line, sizeof line, "ciclo %d: jogo fechou", ciclo); logf2(line);
+     g_web_want = 1;
+-    idle(2);
+   }
+   return 0;
+ }
