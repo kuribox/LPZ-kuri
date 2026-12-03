@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Kuri - LPZ (derivative of LPZ Framegen by Lilpez, GPL-3.0-or-later)
-"""Verifica la reubicacion de la rutina del 3er buffer (boot3) DESENSAMBLANDO de verdad (bytes -> objeto ELF -> llvm-objdump -d):
- 1) con la direccion de cueva que sea, el jmp final cae en RegisterBuffers2 y la llamada del gancho cae en la cueva;
- 2) la rutina no tiene ningun otro salto/call relativo hacia fuera de si misma (si lo tuviera dejaria de ser reubicable)."""
+"""Verifica la reubicacion de la rutina del 3er buffer (boot3) DESENSAMBLANDO de verdad (bytes -> objeto ELF -> llvm-objdump -d).
+Desde LPZ v1.3.3 (0037) la rutina ya no termina en un jmp a RegisterBuffers2: lo llama (movabs rax, REG2; call rax) y vuelve con ret.
+ 1) la llamada del gancho (formula de boot3/main.c) cae en la cueva, sea cual sea la direccion de la cueva;
+ 2) la rutina no tiene ningun salto/call relativo hacia fuera de si misma (todo lo externo es movabs + call rax: reubicable);
+ 3) termina en ret y llama a RegisterBuffers2 por direccion absoluta."""
 import re, subprocess, struct, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SDK = 'F:/project/ps5-payload-sdk/win/'
 ENV = dict(os.environ, PATH=SDK + os.pathsep + os.environ['PATH'])
+os.makedirs(os.path.join(ROOT, 'build', 't'), exist_ok=True)
 def disasm(code, name):
     b = os.path.join(ROOT, 'build', 't', name + '.bin'); o = os.path.join(ROOT, 'build', 't', name + '.o')
     open(b, 'wb').write(code)
@@ -21,25 +24,25 @@ def disasm(code, name):
 
 h = open(os.path.join(ROOT, 'source/boot3/cave.h')).read()
 code = bytearray(int(x) for x in re.search(r'CAVE_CODE\[\d+\] = \{([^}]*)\}', h).group(1).split(','))
-d = lambda n: int(re.search(r'#define %s\s+(\S+?)(ULL)?\s' % n, h + '\n').group(1), 0)
-REG2, HOOK, JOFF = d('CAVE_REG2'), d('CAVE_HOOK'), d('CAVE_JMP_REL_OFF')
+HOOK = int(re.search(r'#define CAVE_HOOK\s+(\S+?)(ULL)?\s', h + '\n').group(1), 0)
+REG2 = 0x400000 + 0x8f678e0   # RegisterBuffers2 (mkcave3.py)
 ok = True
+rows = disasm(bytes(code), 'cave3')
 for cave in (0x400000 + 0x0DFFE000, 0x7AB0000, 0x13370010):
-    c = bytearray(code)
-    c[JOFF:JOFF + 4] = struct.pack('<I', (REG2 - (cave + len(c))) & 0xffffffff)      # misma formula que boot3/main.c
     call = b'\xe8' + struct.pack('<I', (cave - (HOOK + 5)) & 0xffffffff)
-    rows = disasm(bytes(c), 'cave3')
-    tail = [t for a, t in rows if a == JOFF - 1][0]                                 # el opcode e9 esta justo antes del rel32
-    jt = int(re.search(r'jmp\s+0x([0-9a-f]+)', tail).group(1), 16)                  # destino relativo al inicio de la rutina
-    call_target = (HOOK + 5 + struct.unpack('<i', call[1:])[0])
-    branch_out = []
-    for a, t in rows:
-        m = re.match(r'(call|jmp|j[a-z]+)\s+0x([0-9a-f]+)', t)
-        if m and a != JOFF - 1 and not (0 <= int(m.group(2), 16) < len(c)): branch_out.append((hex(a), t))
-    M = (1 << 64) - 1
-    good = ((cave + jt) & M == REG2) and call_target == cave and not branch_out
+    call_target = (HOOK + 5 + struct.unpack('<i', call[1:])[0]) & ((1 << 64) - 1)
+    good = call_target == cave
     ok &= good
-    print('cueva %#x: jmp final -> %#x (esperado %#x), call del gancho -> %#x, saltos relativos externos: %d  %s' %
-          (cave, (cave + jt) & M, REG2, call_target, len(branch_out), 'OK' if good else 'FALLO'))
+    print('cueva %#x: call del gancho -> %#x  %s' % (cave, call_target, 'OK' if good else 'FALLO'))
+branch_out = []
+for a, t in rows:
+    m = re.match(r'(call|jmp|j[a-z]+)\s+0x([0-9a-f]+)', t)
+    if m and not (0 <= int(m.group(2), 16) < len(code)): branch_out.append((hex(a), t))
+print('saltos relativos externos:', len(branch_out), branch_out[:3])
+ok &= not branch_out
+ok &= rows[-1][1].strip().startswith('ret')
+has_reg2 = any(hex(REG2) in t for a, t in rows)
+ok &= has_reg2
+print('ultima instruccion:', rows[-1][1].strip(), '| movabs REG2 presente:', has_reg2)
 print('instrucciones desensambladas:', len(rows))
 sys.exit(0 if ok and len(rows) > 50 else 1)

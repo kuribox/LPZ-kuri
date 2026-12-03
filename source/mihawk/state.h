@@ -5,7 +5,7 @@
  * a RVA 0xDC86000: pagina libre confirmada por HSgod/gk-lpz y sin uso en VI-Patch (tools/check_regions.py). VA = 0x400000 + RVA. */
 #define MH_STATE_ADDR (0x400000ULL + 0xDC86000ULL)
 /* [unified] la blob ya no tiene direccion fija: vive al final del .eh_frame del juego (shared/ehcave.h), calculada en ejecucion; main.c define MH_BLOB_ADDR */
-#define MH_BLOB_MAX   0x1600ULL   /* = EH_BLOB_MAX (shared/ehcave.h) */
+#define MH_BLOB_MAX   0x1700ULL   /* [unified] = EH_BLOB_MAX (shared/ehcave.h); 0039 de LPZ v1.3.3: el blob crecio, el wrapper de 120 Hz paso a EH_F120_OFF = 0x1900 */
 #define MH_MAGIC      0x38304C4F4E454D4DULL /* "MMENOL08" */
 #define MH_FMT_ADDR   (0x400000ULL + 0xE7BBA94)
 #define MH_OFF_STREAM 0x70000ULL            /* igual a MP_OFF_STREAM do pipe.h */
@@ -74,7 +74,12 @@ struct mh_state {
   uint32_t game_flip_mode, force_vsync;  /* modo de troca que o jogo pede; 1 = nas trocas, modos sem vsync (2 hsync, 3/6 janela) viram vsync (sem rasgo) */
   uint64_t fn_vblank, vbl_count;         /* (0006) sceVideoOutGetVblankStatus: vblanks da tela (o injetor mede os Hz) */
   uint64_t fn_rate_game;                 /* (0009) sceVideoOutSetFlipRate original (o jogo chama pelo blob) */
-  uint32_t game_rate_calls, game_rate_held; int32_t game_rate_last, unlock60; int64_t u60_acc; uint64_t u60_tpf;   /* [unified] unlock60 = 1: pantalla a 60 Hz con desbloqueo (lo pone el injector): no esperar a la cola, solo generar si hay sitio */   /* pedidos do jogo; segurados em 60 Hz; ultimo valor */
+  uint32_t game_rate_calls, game_rate_held; int32_t game_rate_last, unlock60; int64_t u60_acc; uint64_t u60_tpf;
+  /* (0039 LPZ v1.3.3) pantalla del juego cuando la frame gen arranco (idea de gk-lzp-lsfg): si el juego cambia los buffers de pantalla, el formato (HDR/SDR)
+   * o el aviso de reset, la rutina deja de generar (las listas apuntarian a memoria vieja) hasta que el juego reabra */
+  uint64_t disp_buf0, disp_buf1;
+  uint32_t disp_reset, disp_fmt, disp_trip, disp_pad;
+  /* [unified] unlock60 = 1: pantalla a 60 Hz con desbloqueo (lo pone el injector): no esperar a la cola, solo generar si hay sitio */   /* pedidos do jogo; segurados em 60 Hz; ultimo valor */
   uint8_t ui[MH_UI_BYTES];               /* copiado para va + MH_OFF_UI a cada quadro */
   /* [unified] 60 Hz + desbloqueo, control por la pantalla: u60_ema = intervalo medio entre cuadros reales (rdtsc); u60_acc = margen adaptativo;
    * u60_vb/u60_fc = vblanks y trocas vistos en el cuadro anterior; u60_starve = vblanks sin imagen nueva; u60_gens/u60_reals = contadores para el log */

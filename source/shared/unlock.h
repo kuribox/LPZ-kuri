@@ -19,7 +19,7 @@
 #define UL_SYM_RVA         0xa3eda00u     /* 24 B de simbolos para la cueva (RELRO libre, como HSgod) */
 #define UL_GOT_RVA         0xa3eaa00u     /* sceVideoOutOpen */
 #define UL_FRAMELOCK_RVA   0xe7bbb08u     /* u8 frame lock pedido; 0xFF = auto: escribirlo hace que el juego rehaga SetFlipRate */
-#define UL_FLAGS_OFF       0x28u          /* palabra en el registro del 3er buffer (CAVE_STATE + 0x28) */
+#define UL_FLAGS_OFF       0x64u          /* palabra en el registro del 3er buffer (CAVE_STATE + 0x64; +0x28..+0x60 son de la rutina del 3er buffer, 0037/0039 de LPZ v1.3.3) */
 #define UL_FLAGS_MAGIC     0x12000000u
 #define UL_F_FPS_OURS      0x1u           /* el limite de FPS lo aplico yo (boot3) */
 #define UL_F_HDMI_OURS     0x2u           /* la negociacion 120 Hz la hice yo (boot3) y los divisores ya estan puestos */

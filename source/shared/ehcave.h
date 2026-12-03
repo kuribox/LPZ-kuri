@@ -20,12 +20,12 @@
 #include <ps5/kernel.h>
 
 #define EH_BASE_VA     0x400000ULL     /* eboot del juego */
-#define EH_SPAN        0x1900u         /* 6400 B reservados */
+#define EH_SPAN        0x1A00u         /* 6656 B reservados (0x100 mas que antes: el blob crecio, 0039 de LPZ v1.3.3) */
 #define EH_CAVE3_OFF   0x0000u         /* rutina del 3er buffer: hasta 0x200 B */
 #define EH_CAVE3_MAX   0x0200u
-#define EH_BLOB_OFF    0x0200u         /* blob de mihawk: hasta 0x1600 B */
-#define EH_BLOB_MAX    0x1600u
-#define EH_F120_OFF    0x1800u         /* wrapper de sceVideoOutOpen (negociacion 120 Hz, 111 B): hasta 0x80 B */
+#define EH_BLOB_OFF    0x0200u         /* blob de mihawk: hasta 0x1700 B */
+#define EH_BLOB_MAX    0x1700u
+#define EH_F120_OFF    0x1900u         /* wrapper de sceVideoOutOpen (negociacion 120 Hz, 111 B): hasta 0x80 B */
 #define EH_F120_MAX    0x0080u
 #define EH_TAIL_KEEP   0x40u           /* se respeta el terminador y el ultimo trozo del .eh_frame */
 #define EH_MIN_SIZE    0x10000u

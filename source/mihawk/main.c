@@ -339,7 +339,16 @@ static uint32_t build_stream(uint32_t *w, int k, int foto, int solo) {
 }
 /* envio pela area de passagem: copyin na memoria comum, a rotina no jogo copia para a GPU */
 static uint64_t g_stg; static uint32_t g_seq;
+/* (0040 LPZ v1.3.3) la rutina ya paro (pedido de parada, pantalla del juego cambio o memoria devuelta): nada mas va al va/stg de ella,
+ * que pueden haber sido devueltos al sistema y reutilizados por el juego */
+static int fg_stopped(pid_t pid) {
+  int32_t sr[2] = {0, 0}; uint32_t tr = 0;
+  if (kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, stage), sr, sizeof sr) ||
+      kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4)) return 1;
+  return sr[0] == 9 || sr[1] || tr;
+}
 static int upload(pid_t pid, uint64_t va, const void *src, uint64_t len, FILE *f, const char *what) {
+  if (fg_stopped(pid)) { fprintf(f, "envio de %s cancelado: la frame gen ya paro (0040)\n", what); return -1; }
   uint64_t off = va - g_va, done = 0; int rc = 0;
   while (done < len && !rc) {
     uint64_t n = len - done < MH_STG_SIZE ? len - done : MH_STG_SIZE, n8 = (n + 7) & ~7ULL;
@@ -505,14 +514,45 @@ static void trip_report(FILE *f, int t, struct mh_state *s) {
   g_trf_lines = 0;
   g_tr_n = g_tr_bad = 0;
 }
+/* (0039 LPZ v1.3.3) pantalla del juego: buffers 0 y 1 de la tabla, formato (24 HDR / 28 SDR), aviso de reset y estado de la rutina del 3er buffer */
+struct disp_id { uint64_t b0, b1; uint32_t reset, cave; uint8_t fmt; };   /* (0040) reset: solo el byte 0xE3BDD40 (el juego usa 0xE3BDD41/42 para otras cosas) */
+static int disp_read(pid_t pid, struct disp_id *d) {
+  memset(d, 0, sizeof *d);
+  return !kernel_proc_copyout(pid, BASE + 0xE3BEE20, &d->b0, 8) && !kernel_proc_copyout(pid, BASE + 0xE3BEE40, &d->b1, 8) &&
+         !kernel_proc_copyout(pid, BASE + 0xE3BDD40, &d->reset, 1) && !kernel_proc_copyout(pid, BASE + 0xE7C6F80, &d->cave, 4) &&
+         !kernel_proc_copyout(pid, MH_FMT_ADDR, &d->fmt, 1);
+}
+/* (0039) idea de gk-lzp-lsfg: al abrir, el juego puede cambiar SDR/HDR y rehacer los buffers de pantalla varias veces. Solo sigue cuando quedo 8 s
+ * igual (buffers, formato, sin reset, 3er buffer listo). Si en 2 min no se asienta, sigue como antes */
+static void disp_settle(pid_t pid, FILE *f) {
+  struct disp_id a, b; int tries = 0; time_t t0 = time(NULL);
+  while (time(NULL) - t0 < 120 && find_game() == pid) {
+    int ok = disp_read(pid, &a) && a.b0 && a.b1 && !a.reset && a.cave == 2 && (a.fmt == 24 || a.fmt == 28);
+    for (int i = 0; ok && i < 32; i++) { usleep(250000);
+      ok = find_game() == pid && disp_read(pid, &b) && !memcmp(&a, &b, sizeof a); }
+    tries++;
+    if (ok) { fprintf(f, "pantalla del juego estable: formato %u (%s), 3er buffer listo, %d intento(s), %ld s\n", a.fmt,
+                      a.fmt == 24 ? "HDR" : "SDR", tries, (long)(time(NULL) - t0)); return; }
+    sleep(1);
+  }
+  disp_read(pid, &a);
+  fprintf(f, "la pantalla del juego no se asento en 2 min (formato %u, reset %u, 3er buffer %u): sigue igualmente\n", a.fmt, a.reset, a.cave);
+}
+static struct disp_id g_disp0; static int g_disp0_ok;   /* (0040) pantalla leida junto con g_game */
+static const char *g_why = "";                         /* (0042) motivo corto para el aviso de parada */
 /* publica no estado do jogo as listas (slots) e liga (stage 5) */
 static void pipe_publish(pid_t pid, struct mh_state *s) {
+  if (fg_stopped(pid)) return;   /* (0040) no vuelve a encender (stage 5) una rutina que ya paro: devolveria la memoria otra vez */
 #define PUB(field) kernel_proc_copyin(pid, &s->field, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, field), sizeof s->field)
   PUB(slot_words); PUB(slot_ov); PUB(slot_rc); PUB(slot_cap); PUB(off_stream); PUB(off_ui); PUB(nvar); PUB(solo0); PUB(pipe_kind);
   s->dbl_pend_max = g_set.fila > 0 ? (uint32_t)g_set.fila : 4;   /* quadro extra: so com a fila ate o nivel normal */
   PUB(off_dbl); PUB(dbl_words); PUB(dbl_ov); PUB(gen_idx2); PUB(dbl_ticks); PUB(dbl_pend_max); PUB(dbl_on);
   uint32_t z = 0; kernel_proc_copyin(pid, &z, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, hist), 4);
   apply_live(pid); ui_push(pid);
+  { const struct disp_id *d = &g_disp0; if (g_disp0_ok && d->b0 && d->b1) {   /* (0039) la rutina comprueba esto en cada cuadro */
+      /* (0040) la pantalla de cuando se leyeron los buffers del juego (g_game), no la de ahora: si el juego cambio en medio, la rutina para */
+      s->disp_buf1 = d->b1; s->disp_reset = d->reset; s->disp_fmt = d->fmt; s->disp_buf0 = d->b0;
+      PUB(disp_buf1); PUB(disp_reset); PUB(disp_fmt); PUB(disp_buf0); } }
   int32_t st = 5; kernel_proc_copyin(pid, &st, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, stage), 4);
 #undef PUB
 }
@@ -542,7 +582,7 @@ static int ext_ready(void) { return g_ext_addr[0] && g_ext_addr[1] && g_ext_cnt[
 static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   g_va = s->va; g_lp = LP_PIPES[s->pipe_kind - 1];
   g_vg_hold = 0;
-  if (g_lp->need_ext && !g_ext_addr[0] && !ext_scan(pid, f)) { fprintf(f, "vetores do jogo: texturas nao achadas\n"); return 0; }
+  if (g_lp->need_ext && !g_ext_addr[0] && !ext_scan(pid, f)) { fprintf(f, "vetores do jogo: texturas nao achadas\n"); g_why = " - the game's images weren't found"; return 0; }
   if (g_lp->need_ext && !ext_ready()) {                 /* tela de carregamento: as texturas ainda sao provisorias */
     g_vg_hold = 1; fprintf(f, "vetores do jogo: esperando o jogo carregar (vetores %u, profundidade %u referencias)\n", g_ext_cnt[0], g_ext_cnt[1]);
     notify("Kuri - LPZ: waiting for the game to load");
@@ -554,6 +594,9 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   }
   if (g_lp->need_ext && (!g_ext_addr[0] || !g_ext_addr[1] || g_ext_w[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 2304u : 2580u) || g_ext_h[0] > ((g_lp == &LH50 || g_lp == &LG50 || g_lp == &MG) ? 1312u : 1452u))) {   /* 1312: a textura provisoria da tela de carregamento em 60% (2304x1312, issue #11) */
     fprintf(f, "vetores do jogo: texturas fora do previsto (%ux%u)\n", g_ext_w[0], g_ext_h[0]);
+    g_why = " - this console or game version isn't supported (PS5 Pro and game 1.002.002 aren't)";   /* (0042) */
+    /* (0048 LPZ v1.3.3) con el 1080p de VI-Patch activado, si aun asi la resolucion no quedo la de LPZ, el aviso dice que hacer */
+    if (vi_on("1080p")) { g_why = " - set 1080p=0 in /data/vi-patch/vipatch.txt and restart the game"; fprintf(f, "  (VI-Patch con 1080p activado: el aviso pide desactivarlo)\n"); }
     remove("/data/lpz/modo_em_teste");   /* recusa de proposito: nao e queda (a protecao nao deve trocar de modo) */
     return 0; }
   /* (0019) contador novo: o codigo vai num espaco livre da alocacao (depois da fonte; senao, a sobra da area de codigo) */
@@ -1014,7 +1057,7 @@ int main(void) {
   /* (correcao 0002, ideia do thegl0w) outro LPZ ja instalou o gancho neste jogo (um segundo launcher ainda vivo): sai antes
    * de abrir o log ou mexer no marcador de queda e nas configuracoes, que sao do que esta rodando */
   { pid_t gp = find_game(); uint8_t hk[5];
-    if (gp > 0 && !kernel_proc_copyout(gp, HOOK, hk, 5) && memcmp(hk, ORIG, 5)) { notify("Kuri - LPZ: already running - restart the console fully to load another version"); return 1; } }
+    if (gp > 0 && !kernel_proc_copyout(gp, HOOK, hk, 5) && memcmp(hk, ORIG, 5)) { notify("Kuri - LPZ is already running. To load another version, restart the PS5"); return 1; } }
   /* (0010) o log da sessao anterior fica em mihawk_prev.txt: depois de um kernel panic o console reinicia, o LPZ carrega
    * de novo e antes apagava justamente o log do crash. O fim dele diz se a sessao terminou normal */
   int prev_end = -1;   /* -1 sem log anterior, 0 terminou no meio, 1 terminou normal */
@@ -1072,19 +1115,27 @@ int main(void) {
   s.fn_usleep = sym(pid, "libkernel.sprx", "sceKernelUsleep");
   s.fila_max = g_set.fila; s.fg_on = g_set.fg;
   s.mask_c1 = COMBOS[g_set.c_menu].mask; s.mask_c2 = COMBOS[g_set.c_fg].mask;
+  disp_settle(pid, f);   /* (0039) */
   for (int i = 0; i < 2; i++) g_game[i] = kernel_proc_getlong(pid, BASE + 0xE3BEE20 + i * 32);
+  g_disp0_ok = disp_read(pid, &g_disp0) && g_disp0.b0 == g_game[0] && g_disp0.b1 == g_game[1];   /* (0040) */
+  if (!g_disp0_ok) fprintf(f, "la pantalla del juego cambio durante la lectura: la rutina no la comprueba en esta sesion\n");
   uint32_t gst[10]; kernel_proc_copyout(pid, BASE + 0xE7C6F80, gst, sizeof gst);
   g_gen = *(uint64_t *)&gst[2]; s.gen_idx = (int32_t)gst[1];
   fprintf(f, "3o buffer: estado=%u indice=%u va=%#lx; buffers nossos=%u (4o: indice %u, va %#lx)\n", gst[0], gst[1], g_gen,
           gst[9], gst[9] == 2 ? gst[1] + 1 : 0, gst[9] == 2 ? g_gen + 0x2000000 : 0);
+  { uint32_t mt = 0; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x60, &mt, 4);   /* (0039) */
+    fprintf(f, "3er buffer: memoria tipo %u%s\n", mt, mt == 12 ? " (HDR)" : mt == 11 ? " (SDR)" : " (rutina antigua)"); }
+  { uint32_t ax[2] = {0}; kernel_proc_copyout(pid, BASE + 0xE7C6F80 + 0x28, ax, sizeof ax);   /* (0037) */
+    fprintf(f, "2a salida de video del juego: %s; su entrada en la tabla: %s\n", ax[1] ? "ENCENDIDA" : "apagada",
+            ax[0] == 2 ? "devuelta" : ax[0] == 1 ? "guardada, NO devuelta" : "rutina antigua (sin 0037)"); }
   /* (correcao 0005) avisos claros no lugar de "start the game with lpz_boot3 loaded" (o arquivo nem existe mais; issue #29):
    * estado 0 = o boot3 nao pegou a abertura do jogo; estado >3 = outra ferramenta escreveu nessa memoria (ex.: mod menu
    * ARISE, issue #9: "uesphere/LSOPlug" no lugar do estado) */
   if (gst[0] != 2 || !g_gen) {
     fprintf(f, "3o buffer ausente: estado=%#x\n", gst[0]); fclose(f);
-    if (gst[0] == 0) notify("Kuri - LPZ: load LPZ before opening the game. Close the game and open it again");
-    else if (gst[0] > 3) notify("Kuri - LPZ: another tool (a mod menu or patch) uses the memory LPZ needs. Frame generation not started");
-    else notify("Kuri - LPZ: the game display was not prepared. Close the game and open it again");
+    if (gst[0] == 0) notify("Kuri - LPZ: frame generation off - LPZ must be loaded before the game. Close the game and open it again");
+    else if (gst[0] > 3) notify("Kuri - LPZ: frame generation off - another mod uses the memory LPZ needs. The game runs without it");
+    else notify("Kuri - LPZ: frame generation couldn't start. Close the game and open it again");
     return 1; }
   /* (0019) piso de tempo por entrega do jogo: 28 ms em rdtsc (o jogo e 30 FPS = 33 ms; 60 FPS = velocidade 2x) */
   if (!g_tsc_mhz) { uint64_t a0 = rd_tsc(); usleep(200000); g_tsc_mhz = (rd_tsc() - a0) / 200000.0; }
@@ -1109,26 +1160,26 @@ int main(void) {
     fprintf(f, "quadro extra: ligado (relogio %.1f MHz, conta corrente da tela)\n", g_tsc_mhz);
   }
   if (!s.fn_dmsize || !s.fn_alloc || !s.fn_map || !s.fn_munmap || !s.fn_release || !s.fn_submit || !s.fn_setflip || !s.fn_mmap || !s.fn_wait || !g_game[0] || !g_game[1]) {
-    fclose(f); notify("Kuri - LPZ: unresolved symbol"); return 1;
+    fclose(f); notify("Kuri - LPZ: frame generation couldn't start. Restart the game to try again"); return 1;
   }
   { const char *vc = vi_hard_conflict();   /* [unified] VI-Patch manda: una opcion suya activada pisa nuestro codigo -> no tocamos nada */
     if (vc) { fprintf(f, "VI-Patch (\"%s\") activado: choca con el codigo de LPZ; nada inyectado\n", vc); fclose(f);
-      notify("Kuri - LPZ: a VI-Patch option you enabled uses the same memory. LPZ stays out (VI-Patch has priority)"); return 1; }
+      { char m[200]; snprintf(m, sizeof m, "Kuri - LPZ: frame generation off - turn off the VI-Patch option \"%s\" to use LPZ (VI-Patch has priority)", vc); notify(m); } return 1; }
     static uint8_t st0[0xF00]; int stbusy = 0;   /* [unified] la pagina del estado (RVA 0xDC86000) tiene que estar a cero o ser la nuestra */
     if (kernel_proc_copyout(pid, MH_STATE_ADDR, st0, sizeof st0)) { fprintf(f, "estado ilegible\n"); fclose(f); return 1; }
     if (*(uint64_t *)st0 != MH_MAGIC) for (size_t i = 0; i < sizeof st0; i++) stbusy |= st0[i];
     if (stbusy) { fprintf(f, "area del estado (%#llx) en uso por otro patch\n", (unsigned long long)MH_STATE_ADDR); fclose(f);
-      notify("Kuri - LPZ: another game patch uses the memory LPZ needs. Frame generation not started"); return 1; } }
+      notify("Kuri - LPZ: frame generation off - another mod uses the memory LPZ needs. The game runs without it"); return 1; } }
   /* monta tudo antes de tocar no jogo */
   if (kernel_proc_copyin(pid, &s, MH_STATE_ADDR, sizeof s)) { fprintf(f, "falha estado\n"); fclose(f); return 1; }
   _Static_assert(sizeof BLOB <= MH_BLOB_MAX && MH_BLOB_MAX <= EH_BLOB_MAX, "rotina grande demais");
   { uint64_t ehb = eh_cave_base(pid, f);   /* [unified] cueva en el .eh_frame: sin competir con las cuevas de .text/bss de VI-Patch */
     if (!ehb || eh_make_exec(pid, ehb, f)) { fprintf(f, "cueva de codigo en .eh_frame no disponible; nada inyectado\n"); fclose(f);
-      notify("Kuri - LPZ: could not prepare the code area. Frame generation not started"); return 1; }
+      notify("Kuri - LPZ: frame generation couldn't start. Restart the game to try again"); return 1; }
     g_blob_addr = ehb + EH_BLOB_OFF; }
   int rc = eh_write(pid, MH_BLOB_ADDR, BLOB, sizeof BLOB);   /* [unified] sin devolver la proteccion: tiene que seguir ejecutable */
   uint8_t chk[16]; kernel_proc_copyout(pid, MH_BLOB_ADDR, chk, 16);
-  if (rc || memcmp(chk, BLOB, 16)) { fprintf(f, "falha blob\n"); fclose(f); notify("Kuri - LPZ: injection failed"); return 1; }
+  if (rc || memcmp(chk, BLOB, 16)) { fprintf(f, "falha blob\n"); fclose(f); notify("Kuri - LPZ: frame generation couldn't start. Restart the game to try again"); return 1; }
   uint64_t magic = MH_MAGIC; kernel_proc_copyin(pid, &magic, MH_STATE_ADDR, 8);
   int32_t rel = (int32_t)(MH_BLOB_ADDR - (HOOK + 5));
   uint8_t mine[5] = {0xe8}; memcpy(mine + 1, &rel, 4);
@@ -1162,12 +1213,9 @@ int main(void) {
   fprintf(f, "alocacao: stage=%d fmt=%d rc_alloc=%#x rc_map=%#x va=%#lx stg=%#lx\n", s.stage, s.fmt, s.rc_alloc, s.rc_map, s.va, s.stg);
   g_disp_fmt = s.fmt == 24 ? 50u : 56u;
   g_hdr = s.fmt == 24; g_hdr_now = g_hdr;
-  if (g_hdr && access("/data/lpz/hdr_avisado", F_OK)) {   /* (0013) uma vez por console */
-    FILE *ha = fopen("/data/lpz/hdr_avisado", "w"); if (ha) fclose(ha);
-    notify("Kuri - LPZ: HDR mode is experimental and doesn't use the game's motion vectors, so fast motion can look doubled. For the best image, turn HDR off in the PS5 settings"); }
+  /* (0041 LPZ v1.3.3) HDR ya no es experimental: sin aviso (solo Performance: el juego no da vectores en HDR) */
      /* HDR: os buffers de tela (os do jogo e o nosso) sao palavras 2:10:10:10, em PQ */
-  if (g_hdr) { fprintf(f, "HDR: buffers de tela de 10 bits (formato 24), descritores como 2_10_10_10; Guard %s\n", g_hdr_guard ? "ligado" : "parado (hdr_guard=0)");
-    notify("Kuri - LPZ: HDR detected - running in experimental HDR mode. Turn HDR off for the best experience"); }
+  if (g_hdr) { fprintf(f, "HDR: buffers de tela de 10 bits (formato 24), descritores como 2_10_10_10; Guard %s\n", g_hdr_guard ? "ligado" : "parado (hdr_guard=0)"); }
   if (g_hdr) { apply_live(pid); ui_push(pid); }   /* as chaves do Guard (paradas em HDR) valem antes de montar o pipe */
   g_stg = s.stg;
   if (s.stage == 3 && g_stg) {   /* teste da area de passagem: 64 bytes ida e volta */
@@ -1222,8 +1270,12 @@ int main(void) {
     uint64_t lc = 0, lg = 0;
 #ifdef AUTO
     /* modo automatico: ligada ate o jogo fechar (o jogo fechando libera tudo sozinho) */
-    int t_switch = 0, t_vg_on = 0; uint64_t gen_switch = 0;
+    int t_switch = 0, t_vg_on = 0, trip_told = 0; uint64_t gen_switch = 0;
     for (int t = 0; ; t++) {
+      if (!trip_told && g_gone_pid != pid && !g_game_paused) {   /* (0039) */
+        uint32_t tr = 0; kernel_proc_copyout(pid, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, disp_trip), &tr, 4);
+        if (tr) { trip_told = 1; fprintf(f, "t=%d la pantalla del juego cambio (buffers/HDR-SDR/reset): frame gen parada hasta que el juego reabra\n", t); fflush(f);
+          notify("Kuri - LPZ: frame generation paused (display mode changed). Restart the game to turn it back on"); } }
       if (g_web < 0 && t % 2 == 0) web_open();       /* (o launcher solta a porta ao disparar o injetor) */
       for (int q = 0; q < 100; q++) {                /* controle: 100 leituras por segundo */
         if (g_web >= 0) web_poll(10); else usleep(10000);   /* espera atendendo a pagina */
@@ -1290,9 +1342,9 @@ int main(void) {
       RD(); ov_update(pid, &s);
       if (s.stage == 5 && want_kind() != s.pipe_kind && !g_menu_open) {   /* so depois de fechar o menu: nada de modos no caminho */
         guard_set(want_kind());   /* troca de modo pelo menu: desmonta e monta o outro */
-        { char nm[96]; snprintf(nm, sizeof nm, "Kuri - LPZ: switching to %s, one moment...", MODO_NAME[g_set.modo]); notify(nm); }   /* (0027) */
+        { char nm[96]; snprintf(nm, sizeof nm, "Kuri - LPZ: switching to %s, a few seconds...", MODO_NAME[g_set.modo]); notify(nm); }   /* (0027) */
         uint32_t old_kind = s.pipe_kind; int r = pipe_switch(pid, f, &s, want_kind());
-        { char nm[96]; snprintf(nm, sizeof nm, r ? "Kuri - LPZ: %s ready" : "Kuri - LPZ: %s failed, going back", MODO_NAME[g_set.modo]); notify(nm); }
+        { char nm[96]; snprintf(nm, sizeof nm, r ? "Kuri - LPZ: %s ready" : "Kuri - LPZ: %s didn't work - back to the previous mode", MODO_NAME[g_set.modo]); notify(nm); }
         snprintf(g_msg, sizeof g_msg, r ? "  Ready: %s" : "  Switch failed: reverting", MODO_NAME[g_set.modo]);
         if (!r) { static const int K2M[] = {0, 1, 1, 1, 2, 4, 3, 5, 6, 7}; g_set.modo = old_kind <= 9 ? K2M[old_kind] : 1; if (old_kind >= 1 && old_kind <= 3) g_set.fluxo = (int)old_kind - 1; pipe_switch(pid, f, &s, old_kind); }
         ui_push(pid);
@@ -1395,7 +1447,9 @@ int main(void) {
             if (hz >= 110 && g_unlock_mode && g_ul_cap60 && !g_ul_hdmi_ours && !g_ul_div_done) {   /* [unified] 120 Hz negociado por VI-Patch: los divisores los pongo yo (idempotentes) */
               g_ul_div_done = 1; ul_dividers(pid, f); }
             if (hz > 90 && !g_unlock_mode && !hz120_warned) { hz120_warned = 1;
-              notify("Kuri - LPZ: your PS5 is outputting 120 Hz. LPZ is made for 60 Hz: turn off 120 Hz output (or the 120 Hz patch) for smooth 60 FPS"); }
+              /* (0049 LPZ v1.3.3) el VI-Patch trae "120 Hz" activado por defecto: el aviso nombra esa opcion */
+              if (vi_on("120 Hz")) { fprintf(f, "  (VI-Patch con 120 Hz activado)\n"); notify("Kuri - LPZ: VI-Patch's 120 Hz option is on. Turn it off in VI-Patch for smooth 60 FPS"); }
+              else notify("Kuri - LPZ: your PS5 outputs 120 Hz. Set video output to 60 Hz for smooth 60 FPS"); }
           }
           vb0 = s.vbl_count; vt0 = t;
         } }
@@ -1432,6 +1486,7 @@ int main(void) {
   kernel_proc_copyout(pid, HOOK, cur, 5);
   fprintf(f, "desinstalado rc=%d original=%d\n", urc, !memcmp(cur, ORIG, 5));
   fclose(f);
-  notify(MODE == 1 ? "Kuri - LPZ: MihawkGen snapshot ready" : "Kuri - LPZ: MihawkGen OFF");
+  if (MODE == 1) notify("Kuri - LPZ: MihawkGen snapshot ready");
+  else if (game_state(pid) != 2 && find_game() == pid) { char m[220]; snprintf(m, sizeof m, "Kuri - LPZ: frame generation stopped%s. The game keeps running without it", g_why); notify(m); }   /* (0042) antes \"MihawkGen OFF\"; cerrar el juego no es un fallo */
   return 0;
 }

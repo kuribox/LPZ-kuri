@@ -12,7 +12,7 @@ clang -target x86_64-unknown-none -ffreestanding -fPIE -mno-red-zone -fno-stack-
 ld.lld -T blob.ld -o blob.elf blob.o
 llvm-objcopy -O binary blob.elf blob.bin
 llvm-nm blob.elf | awk '$3=="mh_pad"{print "#define BLOB_PAD_OFF (0x" $1 ")"} $3=="mh_rate"{print "#define BLOB_RATE_OFF (0x" $1 ")"}' > blob_off.h
-python -I -c "b=open('blob.bin','rb').read();print('blob bytes',len(b));assert len(b)<=0x1600,len(b);open('blob_bin.h','w',newline='\n').write('static const unsigned char BLOB[%d] = {%s};\n'%(len(b),','.join(str(x) for x in b)))"
+python -I -c "b=open('blob.bin','rb').read();print('blob bytes',len(b));assert len(b)<=0x1700,len(b);open('blob_bin.h','w',newline='\n').write('static const unsigned char BLOB[%d] = {%s};\n'%(len(b),','.join(str(x) for x in b)))"
 for M in 2; do
 clang --sysroot="$SDK" -target x86_64-sie-ps5 -isysroot "$SDK" -isystem "$SDK/target/include" -L "$SDK/target/lib" -L "$SDK/target/user/homebrew/lib" -fno-stack-protector -fno-plt -femulated-tls -Wall -O2 -DNO_LSFG -DAUTO "$@" -DMODE=$M -o "$ROOT/build/mihawk_m$M.elf" main.c weights.c -lc -lkernel_web -lSceLibcInternal -lSceNet -lSceNotification
 done
