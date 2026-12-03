@@ -590,7 +590,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
       g_gdk_off = a;
     } else g_gdk = -1;
   } else g_gdk = -1;
-  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS) + [unified] v3 clamp a la caja (sin puntos)" : "o do pacote");
+  fprintf(f, "Guard: %s\n", g_gdk >= 0 ? "novo (HUD que muda a 60 FPS) + [unified] v4 hibrido (personaje como el original, resto clamp)" : "o do pacote");
   /* [unified] filtro de imagen (source/fx): codigo de los 3 kernels psbc + 2 tablas, a continuacion del Guard, en el mismo espacio libre */
   g_fxm = 0;
   { int want = fx_want_mode(); g_fx_mount_want = want;
