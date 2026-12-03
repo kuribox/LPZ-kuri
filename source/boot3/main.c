@@ -196,11 +196,23 @@ static const struct fix_site MB_FIX[] = {
   {0x64bbf36u, 6, {0x8a,0x80,0x28,0x05,0x00,0x00}, {0x30,0xc0,0x90,0x90,0x90,0x90}},   /* motion blur (2o) */
 };
 /* modo Performance (padrao; menu: Graphics): sombras e volumetricos mais leves. Native: como o jogo vem */
-static const struct fix_site GFX_FIX[] = {
-  {0x3f74417u, 6, {0x8b,0x83,0x64,0x0c,0x00,0x00}, {0xb8,0x01,0x00,0x00,0x00,0x90}},   /* sombras: mapa tier 1 (1280) */
-  {0x3f741b9u, 6, {0x8b,0x83,0xa8,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* volumetricos (raymarch) tier 0 */
-  {0x3f741c5u, 6, {0x8b,0x83,0xa4,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* volumetricos (luz) tier 0 */
+/* [unified] graficos por separado, como low_shadows=1 / low_reflections=1 / low_volumetric=1 del FPS Unlocker de HSgod
+ * (github.com/HSgod/ps5-fpsunlocker-gta6, src/gtavi-unlockfps.c). Ninguno toca sitios de VI-Patch (tools/check_regions.py). */
+static const struct fix_site SH_FIX[] = {
+  {0x3f74417u, 6, {0x8b,0x83,0x64,0x0c,0x00,0x00}, {0xb8,0x01,0x00,0x00,0x00,0x90}},   /* DirectionalShadowQuality: mapa tier 1 (1280) */
 };
+static const struct fix_site RF_FIX[] = {
+  {0x3f73f11u, 7, {0x83,0xbb,0x88,0x0c,0x00,0x00,0x00}, {0x39,0xc0,0x90,0x90,0x90,0x90,0x90}},   /* ReflectionQuality: cmp [rbx+0xc88],0 -> cmp eax,eax (mapa 256 -> 128) */
+};
+static const struct fix_site VOL_FIX[] = {
+  {0x3f741b9u, 6, {0x8b,0x83,0xa8,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* VolumetricsRaymarchQuality tier 0 */
+  {0x3f741c5u, 6, {0x8b,0x83,0xa4,0x0d,0x00,0x00}, {0x31,0xc0,0x90,0x90,0x90,0x90}},   /* VolumetricsLightingQuality tier 0 */
+};
+static int cfg_key(const char *k, int def) {   /* "k=valor" en /data/lpz/config.txt (def si no esta) */
+  int v = def; size_t n = strlen(k); FILE *c = fopen("/data/lpz/config.txt", "r");
+  if (c) { char l[128]; while (fgets(l, sizeof l, c)) if (!strncmp(l, k, n) && l[n] == '=') v = atoi(l + n + 1); fclose(c); }
+  return v;
+}
 /* resolucao interna: TAA2U::Update() vira "escala fixa" (18 bytes): mov eax,<escala>; mov [rdi+0x90],eax;
  * mov [rdi+0x94],eax; ret. A frame gen foi feita para 60% (2304x1296 numa saida 4K). */
 static struct fix_site g_res_fix = {0x62eadc0u, 18,
@@ -276,8 +288,10 @@ int main(void) {
 #endif
     apply_fix_group(pid, MB_FIX, 2, "motion blur");
     fprintf(g_log, "clima y vignette: no los toca Kuri - LPZ (activalos en VI-Patch si los quieres)\n");
-    if (read_native_gfx()) fprintf(g_log, "graficos: como o jogo vem (gfx_leve=1 no config liga sombras e volumetricos leves)\n");
-    else apply_fix_group(pid, GFX_FIX, 3, "graficos (sombras, volumetricos)");
+    { int old = !read_native_gfx();   /* config viejo: gfx_leve=1 = sombras + volumetricos */
+      if (cfg_key("low_shadows", old)) apply_fix_group(pid, SH_FIX, 1, "sombras bajas (HSgod)"); else fprintf(g_log, "sombras: como o jogo vem\n");
+      if (cfg_key("low_reflections", 0)) apply_fix_group(pid, RF_FIX, 1, "reflejos bajos (HSgod)"); else fprintf(g_log, "reflejos: como o jogo vem\n");
+      if (cfg_key("low_volumetric", old)) apply_fix_group(pid, VOL_FIX, 2, "volumetricos bajos (HSgod)"); else fprintf(g_log, "volumetricos: como o jogo vem\n"); }
     int pct = read_res_pct(); build_res_fix(pct);
     if (vi_on("1080p")) fprintf(g_log, "resolucao interna: VI-Patch (1080p) se encarga: LPZ cede\n");
     else if (pct == 0) fprintf(g_log, "resolucao interna: Off (juego normal): LPZ no la toca\n");

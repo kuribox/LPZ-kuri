@@ -42,9 +42,10 @@ Details: `docs/ARCHITECTURE.md` and `docs/overlaps.md`.
 | FPS unlock (timer / frame-lock globals, 1/3000 s, requested frame lock), HDMI 120 Hz request | **gk-lpz** (gangouskhan), from **HSgod**'s FPS Unlocker; HDMI 120 Hz method originally by **illusionyy** |
 | Code moved to `.eh_frame`, state relocation, region checks, shared-site policy | this project |
 | Unlock and 120 Hz as independent options | this project |
-| 60 Hz unlock: a generated frame is inserted only when the screen would otherwise repeat a frame (decided from the flip queue and the vblank phase, self-correcting from the vblanks that actually missed a new image) | this project *(untested)* |
+| 60 Hz unlock: reaching 60 on screen comes first, then as many real frames as possible (time credit + flip-queue guard that is relaxed when 2 refreshes behind) | this project *(untested)* |
 | Resolution Off / 50 / 55 / 60 | this project |
-| Presets 60 Hz / 120 Hz / Custom (60 Hz = unlock + fill to 60; 120 Hz = unlock + 120 Hz output; both with the light image fixes) | this project |
+| Presets 60 Hz + Filter / 60 Hz / 120 Hz + Filter / 120 Hz / Custom (unlock on; 120 Hz output only in the 120 Hz ones; "+ Filter" = image filter on, sharpen 8, color look) | this project |
+| Low shadows / low reflections / low volumetrics as separate switches | patch sites from **HSgod**'s FPS Unlocker (`low_shadows=1`, `low_reflections=1`, `low_volumetric=1`) |
 | Weather fix and vignette patches removed (left to VI-Patch) | this project |
 | Tabbed in-game menu (L1 / R1 switch tabs) | this project |
 | Master on/off switch, hot reload | this project |
@@ -58,9 +59,9 @@ An experiment to sharpen only the real frames inside the generator was removed b
 ## Install
 
 1. Jailbroken PS5 with an ELF loader (`elfldr` / Payload Manager). Game: `PPSA38500`, `v01.002.001`.
-2. Load `lpz_unified.elf` **before** starting the game, ideally from autoload. It stays resident and notifies you with the settings address.
+2. Load `Kuri-LPZ.elf` **before** starting the game, ideally from autoload. It stays resident and notifies you with the settings address.
 3. Open the web page or the in-game menu to configure. Settings are saved in `/data/lpz/config.txt`; logs are in `/data/lpz/*.txt`.
-4. Loading a newer `lpz_unified.elf` later replaces the running one (see *Hot reload* above). The first time you move from a build without hot reload, restart the console once.
+4. Loading a newer `Kuri-LPZ.elf` later replaces the running one (see *Hot reload* above). The first time you move from a build without hot reload, restart the console once.
 
 VI-Patch, if you use it, is loaded separately as usual.
 
@@ -69,7 +70,7 @@ VI-Patch, if you use it, is loaded separately as usual.
 Requires the [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) and a POSIX shell.
 
 ```sh
-sh tools/build_all.sh        # runs the checks and writes build/lpz_unified.elf
+sh tools/build_all.sh        # runs the checks and writes build/Kuri-LPZ.elf
 ```
 
 The image-filter and counter shaders are pre-built into `source/mihawk/fx_k.h` and `overlay2_k.h`. To regenerate them: `cd tools/fx && npm i @webgpu/glslang && node build_fx.mjs && node build_ov.mjs` (uses LPZ's `builder/lpz_psbc.js`).

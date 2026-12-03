@@ -135,3 +135,12 @@ No hay upscaler FSR. El juego baja su resolucion interna y su propio escalador (
 - **Presets**: 60 Hz (unlock, sin 120 Hz), 120 Hz (unlock + 120 Hz), Custom. El preset se deduce de lo que esta puesto (preset_guess).
 - **Clima / vignette**: fuera de boot3 y del menu; config.txt ya no los escribe.
 - **Filtro de color**: el interruptor (AC_COL) es la primera fila de la pagina Color.
+
+## 60 Hz v5, presets con filtro, graficos de HSgod, ELF Kuri-LPZ.elf
+- **v4 descartada**: `pend` se lee cuando la CPU envia el cuadro, con trabajo de GPU aun en curso, asi que casi nunca es 0/1 y v4 casi no generaba (<49).
+- **v5 (blob.c)**: credito en tiempo como v2 (0..4 tp) + medio credito por cada vblank repetido; genera con cola < 3, o con cola < 4 si el atraso
+  llega a 2 actualizaciones. Prioridad: 60 en pantalla; despues, reales.
+- **Presets**: 60 Hz + Filter, 60 Hz, 120 Hz + Filter, 120 Hz, Custom. "+ Filter" = filtro on, nitidez 8, color {0,+1,+1,+1,-2,-1,-2,+1,-1,0,+1}.
+  El modo de nitidez (Standard/FSR) no cuenta para el preset.
+- **Graficos**: low_shadows / low_reflections / low_volumetric en config.txt, aplicados por boot3 (SH_FIX, RF_FIX, VOL_FIX). Sin las claves, salen de gfx_leve.
+- **Salida**: build/Kuri-LPZ.elf.

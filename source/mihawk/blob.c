@@ -168,8 +168,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           uint64_t st[16]; for (int q = 0; q < 16; q++) st[q] = 0;
           uint32_t lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
           ((fn_fstat_t)s->fn_flipstatus)(handle, st);
-          uint64_t vbtsc = 0;   /* [unified] tsc del ultimo vblank (fase de la pantalla) */
-          if (s->fn_vblank) { uint64_t vb[8]; for (int q = 0; q < 8; q++) vb[q] = 0; if (!((fn_vblank_t)s->fn_vblank)(handle, vb)) { s->vbl_count = vb[0]; vbtsc = vb[2]; } }
+          if (s->fn_vblank) { uint64_t vb[8]; for (int q = 0; q < 8; q++) vb[q] = 0; if (!((fn_vblank_t)s->fn_vblank)(handle, vb)) s->vbl_count = vb[0]; }
           uint32_t r = s->ring_i++ & 31;
           uint64_t now = ((uint64_t)hi << 32) | lo, before = s->ring[(r - 1) & 31].tsc;
           s->ring[r].tsc = now; s->ring[r].flips = st[0]; s->ring[r].last_flip_tsc = st[2];
@@ -187,28 +186,24 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           } else s->dbl_acc = 0;
           int32_t lim = s->fila_max;   /* (30/11) sempre 2 trocas por quadro do jogo: gerado + real, ou o real 2x */
           if (s->unlock60 && s->rate_mode && s->u60_tpf && before) {
-            /* [unified] 60 Hz + desbloqueo. El juego corre libre y el generado solo entra cuando, sin el, la pantalla se quedaria sin
-             * imagen nueva antes de que llegue el proximo real. Medir el intervalo entre reales NO sirve solo: cuando generamos de mas, la
-             * cola llena frena al juego, el intervalo crece y eso pide aun mas generados (asi quedaba clavado en 30). Por eso se decide con
-             * la cola real y la fase del vblank, y el margen se corrige solo con los vblanks que de verdad se quedaron sin imagen nueva. */
-            int64_t tp = (int64_t)s->u60_tpf, dt = (int64_t)(now - before), m = s->u60_acc, e = s->u60_ema;
+            /* [unified] 60 Hz + desbloqueo (v5). Prioridad: 60 en pantalla; despues, todos los reales posibles.
+             * Cuenta corriente en tiempo: cada real gasta 1 actualizacion (16,67 ms) y lo que sobra del intervalo es credito para generados.
+             * Normal: genera solo con la cola < 3 (asi no frena al juego y quedan mas reales). Si el atraso llega a 2 actualizaciones,
+             * genera aunque la cola tenga 3: llegar a 60 manda. Cada vblank que la pantalla repitio suma medio credito. */
+            int64_t tp = (int64_t)s->u60_tpf, dt = (int64_t)(now - before), acc = s->u60_acc;
             uint64_t vbn = s->vbl_count, fc = st[0];
-            if (dt < 6 * tp) {
-              e += (dt - e) / 4;                    /* media movil (arranca en 0: en ~10 cuadros ya vale) */
-              if (s->u60_vb && vbn > s->u60_vb) {   /* vblanks sin imagen nueva desde el cuadro anterior: generar antes */
+            if (dt > 6 * tp) acc = 0;               /* pausa / carga */
+            else {
+              acc += dt - tp;
+              if (s->u60_vb && vbn > s->u60_vb) {
                 int64_t miss = (int64_t)(vbn - s->u60_vb) - (int64_t)(fc - s->u60_fc);
-                if (miss > 0 && miss < 8) { m -= miss * tp / 2; s->u60_starve += (uint32_t)miss; }
+                if (miss > 0 && miss < 8) { acc += miss * tp / 2; s->u60_starve += (uint32_t)miss; }
               }
-              m += tp / 96;                         /* y si no falta nada, cada vez menos generados (prioridad a los reales) */
             }
-            if (m > tp / 2) m = tp / 2;
-            if (m < -tp) m = -tp;
-            s->u60_vb = vbn; s->u60_fc = fc; s->u60_acc = m; s->u60_ema = e;
-            int64_t a = tp / 2;                     /* hasta el proximo vblank */
-            if (now - vbtsc < (uint64_t)(4 * tp)) a = tp - (int64_t)((now - vbtsc) % (uint64_t)tp);
-            /* sin cola: genera si el proximo real llega despues del vblank siguiente; con 1 en cola, si llega aun mas tarde; con 2+, nunca */
-            skipgen = !((int32_t)pend < 2 && e > a + m + tp * (1 + (int32_t)pend));
-            late = 0;
+            if (acc > 4 * tp) acc = 4 * tp;
+            if (acc < 0) acc = 0;
+            if (acc >= tp && ((int32_t)pend < 3 || (acc >= 2 * tp && (int32_t)pend < 4))) acc -= tp; else skipgen = 1;
+            s->u60_vb = vbn; s->u60_fc = fc; s->u60_acc = acc; late = 0;
           } else if (lim > 0 && s->fn_usleep && s->rate_mode) {
             /* (0019) piso: o jogo nao passa para a tela antes de min_ticks (28 ms) depois da liberacao anterior -> nunca
              * corre a 60 (velocidade 2x). O injetor so liga min_ticks enquanto a frame gen esta gerando quadros. */

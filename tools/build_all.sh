@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build completo y verificado: gate de conflictos -> boot3 -> mihawk -> lanzador (un solo ELF). Salida: build/lpz_unified.elf
+# Build completo y verificado: gate de conflictos -> boot3 -> mihawk -> lanzador (un solo ELF). Salida: build/Kuri-LPZ.elf
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd -W 2>/dev/null || pwd)"
 SDK="${PS5_PAYLOAD_SDK:-F:/project/ps5-payload-sdk}"
@@ -18,5 +18,5 @@ sh tools/build_mihawk.sh
 cd source/auto && clang --sysroot="$SDK" -target x86_64-sie-ps5 -isysroot "$SDK" -isystem "$SDK/target/include" -L "$SDK/target/lib" \
   -L "$SDK/target/user/homebrew/lib" -fno-stack-protector -fno-plt -femulated-tls -Wall -O2 -DAUTO -DNO_LSFG \
   "-DBOOT3_ELF=$ROOT/build/boot3.elf" "-DMIHAWK_ELF=$ROOT/build/mihawk_m2.elf" \
-  -o "$ROOT/build/lpz_unified.elf" main.c -lc -lkernel_web -lSceLibcInternal -lSceNet -lSceNotification
-ls -la "$ROOT/build/lpz_unified.elf"; sha256sum "$ROOT/build/lpz_unified.elf"
+  -o "$ROOT/build/Kuri-LPZ.elf" main.c -lc -lkernel_web -lSceLibcInternal -lSceNet -lSceNotification
+ls -la "$ROOT/build/Kuri-LPZ.elf"; sha256sum "$ROOT/build/Kuri-LPZ.elf"
